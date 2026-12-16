@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+.npm/
+
+# Build outputs
+dist/
+shared/dist/
+server/dist/
+web/dist/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Persistent runtime data (keep example files)
+data/
+!data/.gitkeep
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

@@ -1,0 +1,31 @@
+services:
+  home-dashboard:
+    container_name: home-dashboard
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3080:3080"
+    environment:
+      NODE_ENV: production
+      PORT: "3080"
+      HOST: "0.0.0.0"
+      HA_URL: "${HA_URL:-http://10.0.1.96:8123}"
+      HA_TOKEN: "${HA_TOKEN:-}"
+      DEMO_MODE: "${DEMO_MODE:-false}"
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
+      AUTH_HASH: "${AUTH_HASH:?Set AUTH_HASH in .env (run npm run hash-password)}"
+      DATA_DIR: "/app/data"
+      TRUST_PROXY: "true"
+      COOKIE_SECURE: "auto"
+      JWT_EXPIRES_IN: "30d"
+    volumes:
+      # CasaOS persistent storage (pro lokální test lze změnit na ./data:/app/data)
+      - ${HOST_DATA_DIR:-/DATA/AppData/home-dashboard/data}:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3080/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
