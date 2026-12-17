@@ -45,9 +45,9 @@ export default function App() {
 
   if (authState === 'loading') {
     return (
-      <div className="min-h-screen w-full bg-[#060911] flex flex-col items-center justify-center p-4">
+      <div className="min-h-screen w-full bg-[#05080f] flex flex-col items-center justify-center p-4">
         <div className="flex flex-col items-center gap-4 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400/20 via-slate-900/90 to-sky-400/20 border border-slate-700/70 shadow-2xl animate-pulse">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400/20 via-slate-900/90 to-sky-400/20 border border-white/15 shadow-2xl animate-pulse">
             <Home className="h-7 w-7 text-amber-300" />
           </div>
           <div className="space-y-1">
@@ -68,8 +68,8 @@ export default function App() {
 
   if (kioskMode) {
     return (
-      <div className="relative h-screen w-screen overflow-hidden bg-[#060911] flex flex-col p-3 sm:p-4">
-        <FloorplanCanvas />
+      <div className="relative h-screen w-screen overflow-hidden bg-[#05080f]">
+        <FloorplanCanvas kioskMode />
         <AmbientKioskOverlay active={kioskMode} onExit={() => setKioskMode(false)} />
         <CommandPaletteModal
           open={commandPaletteOpen}
@@ -110,7 +110,7 @@ export default function App() {
           onEnterKiosk={() => setKioskMode(true)}
         />
       }
-      main={<FloorplanCanvas />}
+      main={<FloorplanCanvas hasFloatingSidebar />}
       sidebar={
         editMode ? (
           <FloorplanEditor />

@@ -358,6 +358,7 @@ export const DevicePin: React.FC<DevicePinProps> = ({
 
   const iconSizePx = Math.max(12, Math.round(pinSizePx * 0.48));
   const isCompact = pinSizePx <= 28;
+  const isHighLoad = isSwitchOn && powerWatts !== null && powerWatts >= 35;
 
   return (
     <div
@@ -370,7 +371,15 @@ export const DevicePin: React.FC<DevicePinProps> = ({
         top: `${pin.yPercent}%`,
       }}
     >
-      {/* Main interactive circular pin */}
+      {/* Subtle slow breathing halo for active high-load power outlets */}
+      {!editMode && isHighLoad && (
+        <span
+          aria-hidden="true"
+          className="animate-power-breath pointer-events-none absolute -inset-1.5 rounded-full border border-sky-400/50 bg-sky-400/12 blur-[2px]"
+        />
+      )}
+
+      {/* Main interactive circular spatial pin */}
       <button
         ref={buttonRef}
         type="button"
@@ -387,8 +396,8 @@ export const DevicePin: React.FC<DevicePinProps> = ({
           editMode
             ? 'cursor-grab touch-none active:cursor-grabbing'
             : 'cursor-pointer hover:scale-110 active:scale-95',
-          isSelected && editMode && 'ring-2 ring-sky-400 ring-offset-2 ring-offset-[#060911] scale-110',
-          !isLightOn && !isSwitchOn && !isMediaActive && !isClimateActive && 'text-slate-400 hover:text-slate-100 hover:border-slate-300/45',
+          isSelected && editMode && 'ring-2 ring-sky-400 ring-offset-2 ring-offset-[#05080f] scale-110',
+          !isLightOn && !isSwitchOn && !isMediaActive && !isClimateActive && 'text-slate-300 hover:text-white hover:border-white/35',
           isUnavailable && !editMode && 'border-dashed opacity-45 scale-90 hover:opacity-90',
         )}
         style={{
@@ -404,12 +413,12 @@ export const DevicePin: React.FC<DevicePinProps> = ({
           <PinIcon icon={pin.icon} entity={entity} className="h-full w-full" />
         </span>
 
-        {/* Subtle active brightness micro-badge on lights */}
+        {/* High-contrast frosted brightness pill (legible in Day and Night modes) */}
         {!editMode && brightnessPct !== null && (
           <span
             className={clsx(
-              'pointer-events-none absolute -bottom-1.5 -right-1.5 rounded-full border border-white/15 bg-[#070c17]/90 px-1 py-[1px] font-mono font-semibold leading-none text-amber-200 shadow-sm opacity-90 transition-opacity group-hover:opacity-100',
-              isCompact ? 'text-[8px]' : 'text-[9px]',
+              'telemetry-num pointer-events-none absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/18 bg-[#050912]/90 px-1.5 py-[2px] font-semibold leading-none text-amber-100 shadow-[0_4px_12px_rgba(0,0,0,0.75)] backdrop-blur-md',
+              isCompact ? 'text-[8px]' : 'text-[9.5px]',
             )}
           >
             {brightnessPct}%
@@ -425,15 +434,20 @@ export const DevicePin: React.FC<DevicePinProps> = ({
           onPointerDown={(e) => e.stopPropagation()}
           title="Detailní ovládání"
           aria-label={`Detailní ovládání: ${label}`}
-          className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-slate-400/35 bg-[#0a101f]/95 text-slate-300 shadow-md opacity-0 scale-90 transition-all duration-150 hover:border-sky-400/70 hover:text-sky-300 group-hover:opacity-100 group-hover:scale-100 focus:opacity-100 focus:scale-100"
+          className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-white/25 bg-[#070c17]/95 text-slate-200 shadow-lg opacity-0 scale-90 transition-all duration-150 hover:border-sky-400/70 hover:text-sky-300 group-hover:opacity-100 group-hover:scale-100 focus:opacity-100 focus:scale-100 cursor-pointer"
         >
           <SlidersHorizontal className="h-2.5 w-2.5" />
         </button>
       )}
 
-      {/* Live power badge under active switch/outlet */}
+      {/* High-contrast live power pill under active switch/outlet */}
       {showWattChip && (
-        <div className="pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full border border-cyan-400/35 bg-[#070d19]/92 px-1.5 py-[2px] font-mono text-[10px] font-medium leading-none text-cyan-200 shadow-[0_4px_10px_rgba(0,0,0,0.65)]">
+        <div
+          className={clsx(
+            'telemetry-num pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full border border-sky-400/35 bg-[#050912]/92 px-1.5 py-[2px] font-semibold leading-none text-sky-100 shadow-[0_6px_14px_rgba(0,0,0,0.8)] backdrop-blur-md',
+            isCompact ? 'text-[8.5px]' : 'text-[10px]',
+          )}
+        >
           {Math.round(powerWatts)} W
         </div>
       )}

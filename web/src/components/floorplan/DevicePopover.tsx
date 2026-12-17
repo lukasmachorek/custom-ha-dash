@@ -1,20 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import {
   Activity,
-  Flame,
   Minus,
   Palette,
   Pause,
   Play,
   Plus,
   Power,
-  Snowflake,
   Sun,
   Thermometer,
   Volume2,
   VolumeX,
-  Wind,
   X,
   Zap,
 } from 'lucide-react';
@@ -33,98 +30,54 @@ export interface DevicePopoverProps {
   entity: HaEntityState;
   powerEntity?: HaEntityState;
   anchorRect?: DOMRect | null;
+  avoidRightSidebar?: boolean;
   onClose: () => void;
 }
 
-interface ColorSwatch {
-  name: string;
-  rgb: [number, number, number];
-  hex: string;
-}
-
-const COLOR_SWATCHES: ColorSwatch[] = [
-  { name: 'Teplá jantarová', rgb: [255, 186, 92], hex: '#ffba5c' },
-  { name: 'Zlatá', rgb: [250, 204, 21], hex: '#facc15' },
-  { name: 'Ohnivá oranžová', rgb: [249, 115, 22], hex: '#f97316' },
-  { name: 'Korálová', rgb: [251, 113, 133], hex: '#fb7185' },
+const COLOR_SWATCHES: Array<{ name: string; rgb: [number, number, number]; hex: string }> = [
+  { name: 'Teplá jantarová', rgb: [255, 188, 92], hex: '#ffbc5c' },
+  { name: 'Zlatá', rgb: [255, 214, 10], hex: '#ffd60a' },
+  { name: 'Oranžová', rgb: [255, 118, 38], hex: '#ff7626' },
+  { name: 'Korálová', rgb: [255, 92, 118], hex: '#ff5c76' },
   { name: 'Ledová azurová', rgb: [56, 189, 248], hex: '#38bdf8' },
-  { name: 'Hluboká modrá', rgb: [59, 130, 246], hex: '#3b82f6' },
+  { name: 'Královská modrá', rgb: [59, 130, 246], hex: '#3b82f6' },
   { name: 'Smaragdová', rgb: [16, 185, 129], hex: '#10b981' },
   { name: 'Čistá bílá', rgb: [248, 250, 252], hex: '#f8fafc' },
 ];
 
-const HVAC_MODE_LABELS: Record<string, string> = {
+const HVAC_LABELS: Record<string, string> = {
   heat: 'Topení',
+  cool: 'Chlazení',
   auto: 'Auto',
   heat_cool: 'Auto',
-  cool: 'Chlazení',
-  dry: 'Odvlhč.',
+  dry: 'Odvlhčení',
   fan_only: 'Ventilátor',
   off: 'Vypnuto',
 };
 
-const HVAC_ACTION_LABELS: Record<string, string> = {
-  heating: 'Topí',
-  cooling: 'Chladí',
-  idle: 'Nečinný',
-  off: 'Vypnuto',
-  drying: 'Odvlhčuje',
-  fan: 'Ventiluje',
-};
-
-function rgbToHex(rgb: [number, number, number]): string {
-  return (
-    '#' +
-    rgb
-      .map((channel) => Math.max(0, Math.min(255, Math.round(channel))).toString(16).padStart(2, '0'))
-      .join('')
-  );
+function rgbToHex([r, g, b]: [number, number, number]): string {
+  const toHex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
 function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  const r = Number.parseInt(clean.slice(0, 2), 16) || 255;
-  const g = Number.parseInt(clean.slice(2, 4), 16) || 206;
-  const b = Number.parseInt(clean.slice(4, 6), 16) || 128;
-  return [r, g, b];
+  const cleaned = hex.replace('#', '');
+  const num = Number.parseInt(cleaned, 16);
+  if (Number.isNaN(num)) return [255, 206, 128];
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-function formatRelativeTimeCz(isoTimestamp?: string): string {
-  if (!isoTimestamp) return 'neznámý čas';
-  const date = new Date(isoTimestamp);
-  if (Number.isNaN(date.getTime())) return 'neznámý čas';
-  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
-  if (diffSec < 15) return 'právě teď';
+function formatRelativeCz(iso?: string): string {
+  if (!iso) return 'právě teď';
+  const diffSec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+  if (Number.isNaN(diffSec)) return 'právě teď';
+  if (diffSec < 10) return 'právě teď';
   if (diffSec < 60) return `před ${diffSec} s`;
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `před ${diffMin} min`;
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return `před ${diffHours} h`;
-  const diffDays = Math.floor(diffHours / 24);
-  return `před ${diffDays} dny`;
-}
-
-function formatBinarySensorState(entity: HaEntityState): string {
-  const on = entity.state === 'on';
-  switch (entity.attributes.device_class) {
-    case 'connectivity':
-    case 'running':
-      return on ? 'Online' : 'Offline';
-    case 'door':
-    case 'window':
-    case 'garage_door':
-    case 'opening':
-      return on ? 'Otevřeno' : 'Zavřeno';
-    case 'motion':
-    case 'occupancy':
-    case 'presence':
-      return on ? 'Detekováno' : 'Klid';
-    case 'plug':
-    case 'power':
-      return on ? 'Připojeno' : 'Odpojeno';
-    default:
-      return on ? 'Aktivní' : 'Neaktivní';
-  }
+  const diffHrs = Math.floor(diffMin / 60);
+  if (diffHrs < 24) return `před ${diffHrs} h`;
+  return `před ${Math.floor(diffHrs / 24)} d`;
 }
 
 function getEntitySubtitle(entity: HaEntityState): string {
@@ -139,22 +92,22 @@ function getEntitySubtitle(entity: HaEntityState): string {
       return pct !== null ? `Rozsvíceno • ${pct} %` : 'Rozsvíceno';
     }
     case 'switch':
-    case 'input_boolean':
     case 'fan':
+    case 'input_boolean':
       return entity.state === 'on' ? 'Zapnuto' : 'Vypnuto';
+    case 'climate': {
+      const action = entity.attributes.hvac_action;
+      if (action === 'heating') return 'Právě topí';
+      if (action === 'cooling') return 'Právě chladí';
+      return HVAC_LABELS[entity.state] ?? entity.state;
+    }
     case 'media_player':
       if (entity.state === 'playing') return 'Přehrává';
       if (entity.state === 'paused') return 'Pozastaveno';
-      if (entity.state === 'idle') return 'Připraveno';
-      if (entity.state === 'off' || entity.state === 'standby') return 'Vypnuto';
-      return entity.state;
-    case 'climate': {
-      const action = entity.attributes.hvac_action;
-      if (action && HVAC_ACTION_LABELS[action]) return HVAC_ACTION_LABELS[action];
-      return HVAC_MODE_LABELS[entity.state] ?? entity.state;
-    }
+      if (entity.state === 'off') return 'Vypnuto';
+      return 'Připraveno';
     case 'binary_sensor':
-      return formatBinarySensorState(entity);
+      return entity.state === 'on' ? 'Aktivní / Otevřeno' : 'Neaktivní / Zavřeno';
     default: {
       const unit = entity.attributes.unit_of_measurement;
       return unit ? `${entity.state} ${unit}` : entity.state;
@@ -162,11 +115,177 @@ function getEntitySubtitle(entity: HaEntityState): string {
   }
 }
 
+/**
+ * Tactile VisionOS / Apple Home style capsule slider (height 38–40px)
+ * with smooth pointer tracking, luminous fill, and inline telemetry value.
+ */
+interface CapsuleSliderProps {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  label: string;
+  valueLabel: string;
+  icon: React.ReactNode;
+  fillStyle?: React.CSSProperties;
+  trackBackground?: string;
+  showThumbIndicator?: boolean;
+  heightClass?: string;
+  onDragStart?: () => void;
+  onChange: (val: number) => void;
+  onCommit: (val: number) => void;
+}
+
+const CapsuleSlider: React.FC<CapsuleSliderProps> = ({
+  value,
+  min,
+  max,
+  step = 1,
+  label,
+  valueLabel,
+  icon,
+  fillStyle,
+  trackBackground,
+  showThumbIndicator = false,
+  heightClass = 'h-10',
+  onDragStart,
+  onChange,
+  onCommit,
+}) => {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
+
+  const ratio = max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
+  const pct = ratio * 100;
+
+  const valueFromClientX = useCallback(
+    (clientX: number) => {
+      const rect = trackRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return value;
+      const clampedRatio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const raw = min + clampedRatio * (max - min);
+      const stepped = Math.round(raw / step) * step;
+      return Math.max(min, Math.min(max, stepped));
+    },
+    [max, min, step, value],
+  );
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    draggingRef.current = true;
+    onDragStart?.();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const next = valueFromClientX(e.clientX);
+    onChange(next);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    const next = valueFromClientX(e.clientX);
+    onChange(next);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const next = valueFromClientX(e.clientX);
+    onCommit(next);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const bigStep = step * 5;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = Math.min(max, value + (e.shiftKey ? bigStep : step));
+      onCommit(next);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const next = Math.max(min, value - (e.shiftKey ? bigStep : step));
+      onCommit(next);
+    }
+  };
+
+  return (
+    <div
+      ref={trackRef}
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      aria-valuetext={valueLabel}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onKeyDown={handleKeyDown}
+      className={clsx(
+        'group relative w-full cursor-pointer touch-none select-none overflow-hidden rounded-2xl border border-white/15 shadow-inner outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sky-400/70',
+        heightClass,
+      )}
+      style={{
+        background: trackBackground ?? 'rgba(15, 23, 42, 0.72)',
+      }}
+    >
+      {/* Dynamic luminous fill bar */}
+      {!trackBackground && (
+        <div
+          className="pointer-events-none absolute inset-y-0 left-0 rounded-2xl transition-[width] duration-75 ease-out"
+          style={{
+            width: `${Math.max(4, pct)}%`,
+            ...fillStyle,
+          }}
+        >
+          {/* Specular leading highlight bar */}
+          <span className="absolute inset-y-1.5 right-1.5 w-1 rounded-full bg-white/80 shadow-[0_0_8px_rgba(255,255,255,0.85)]" />
+        </div>
+      )}
+
+      {/* Tactile thumb pill for full-gradient tracks (like Color Temperature) */}
+      {showThumbIndicator && (
+        <div
+          className="pointer-events-none absolute top-1 bottom-1 w-3.5 -translate-x-1/2 rounded-full border-2 border-white bg-[#070b14]/55 shadow-[0_0_12px_rgba(0,0,0,0.7)] backdrop-blur-sm transition-[left] duration-75 ease-out"
+          style={{ left: `${Math.max(3, Math.min(97, pct))}%` }}
+        />
+      )}
+
+      {/* Inline icon, label, and tabular telemetry value */}
+      <div className="pointer-events-none relative z-10 flex h-full items-center justify-between px-3.5">
+        <span
+          className={clsx(
+            'flex items-center gap-2 text-xs font-semibold',
+            trackBackground ? 'text-slate-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.55)]' : 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]',
+          )}
+        >
+          {icon}
+          <span>{label}</span>
+        </span>
+        <span
+          className={clsx(
+            'telemetry-num rounded-md px-1.5 py-0.5 text-xs font-bold',
+            trackBackground
+              ? 'bg-[#050912]/72 text-white backdrop-blur-sm'
+              : 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]',
+          )}
+        >
+          {valueLabel}
+        </span>
+      </div>
+    </div>
+  );
+};
+
 export const DevicePopover: React.FC<DevicePopoverProps> = ({
   pin,
   entity,
   powerEntity,
   anchorRect,
+  avoidRightSidebar = false,
   onClose,
 }) => {
   const { callService } = useDashboard();
@@ -179,7 +298,28 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
     [entity],
   );
 
-  // Local slider states for buttery-smooth dragging
+  // Light mode segmented toggle: 'white' | 'color'
+  const inferLightTab = useCallback((): 'white' | 'color' => {
+    if (!capabilities) return 'white';
+    if (capabilities.supportsColor && !capabilities.supportsColorTemp) return 'color';
+    if (!capabilities.supportsColor) return 'white';
+    const mode = entity.attributes.color_mode;
+    if (mode === 'rgb' || mode === 'rgbw' || mode === 'rgbww' || mode === 'hs' || mode === 'xy') {
+      return 'color';
+    }
+    if (Array.isArray(entity.attributes.rgb_color) && !entity.attributes.color_temp_kelvin) {
+      return 'color';
+    }
+    return 'white';
+  }, [capabilities, entity.attributes.color_mode, entity.attributes.color_temp_kelvin, entity.attributes.rgb_color]);
+
+  const [lightTab, setLightTab] = useState<'white' | 'color'>(inferLightTab);
+
+  // Re-sync mode only when switching to a different pin
+  useEffect(() => {
+    setLightTab(inferLightTab());
+  }, [pin.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const serverBrightnessPct = useMemo(() => {
     if (typeof entity.attributes.brightness === 'number') {
       return Math.max(1, Math.min(100, Math.round((entity.attributes.brightness / 255) * 100)));
@@ -236,7 +376,7 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
     };
   }, []);
 
-  // Dismiss on Escape
+  // Non-blocking outside-click & Escape dismissal (keeps 3D floorplan vivid & unobstructed!)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -244,8 +384,21 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
         onClose();
       }
     };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (cardRef.current && target && !cardRef.current.contains(target)) {
+        onClose();
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    const timer = window.setTimeout(() => {
+      document.addEventListener('pointerdown', onPointerDown);
+    }, 10);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
   }, [onClose]);
 
   const scheduleService = useCallback((fn: () => void, immediate = false) => {
@@ -259,40 +412,57 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
       debounceRef.current = window.setTimeout(() => {
         debounceRef.current = null;
         fn();
-      }, 120);
+      }, 90);
     }
   }, []);
 
-  // Compute clamped viewport position near the clicked pin
-  const popoverStyle = useMemo<React.CSSProperties>(() => {
-    if (typeof window === 'undefined' || !anchorRect || window.innerWidth < 640) {
-      return {};
-    }
-    const cardWidth = 336;
-    const estimatedHeight = entity.domain === 'light' ? 390 : 270;
-    const margin = 16;
-    const gap = 14;
+  // Smart non-overlapping floating position near the selected pin (avoids right floating sidebar)
+  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties | undefined>(undefined);
+  const [isDockedFallback, setIsDockedFallback] = useState(false);
 
-    let left = anchorRect.right + gap;
-    if (left + cardWidth > window.innerWidth - margin) {
-      left = anchorRect.left - cardWidth - gap;
-    }
-    left = Math.max(margin, Math.min(window.innerWidth - cardWidth - margin, left));
+  useLayoutEffect(() => {
+    const computePosition = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (!anchorRect || vw < 640) {
+        setIsDockedFallback(true);
+        setPopoverStyle(undefined);
+        return;
+      }
 
-    let top = anchorRect.top + anchorRect.height / 2 - estimatedHeight / 2;
-    top = Math.max(72, Math.min(window.innerHeight - estimatedHeight - margin, top));
+      const cardW = 332;
+      const cardH = cardRef.current?.offsetHeight || 340;
+      const margin = 16;
+      const topSafe = vw >= 1024 ? 86 : margin;
+      const rightSafe = avoidRightSidebar && vw >= 1024 ? (vw >= 1280 ? 426 : 400) : margin;
+      const gap = 18;
 
-    return {
-      position: 'fixed',
-      left: `${Math.round(left)}px`,
-      top: `${Math.round(top)}px`,
-      width: `${cardWidth}px`,
+      let left = anchorRect.right + gap;
+      if (left + cardW > vw - rightSafe) {
+        left = anchorRect.left - cardW - gap;
+      }
+      if (left < margin) {
+        left = Math.max(margin, Math.min(vw - rightSafe - cardW, anchorRect.left - cardW / 2 + anchorRect.width / 2));
+      }
+
+      let top = anchorRect.top + anchorRect.height / 2 - cardH / 2;
+      top = Math.max(topSafe, Math.min(vh - cardH - margin, top));
+
+      setIsDockedFallback(false);
+      setPopoverStyle({
+        position: 'fixed',
+        left: `${Math.round(left)}px`,
+        top: `${Math.round(top)}px`,
+        width: `${cardW}px`,
+      });
     };
-  }, [anchorRect, entity.domain]);
 
-  const isDockedFallback = Object.keys(popoverStyle).length === 0;
+    computePosition();
+    window.addEventListener('resize', computePosition);
+    return () => window.removeEventListener('resize', computePosition);
+  }, [anchorRect, avoidRightSidebar, entity.domain, lightTab]);
 
-  // Light actions
+  // Light service handlers
   const handleLightToggle = () => {
     const nextOn = !isOn;
     void callService(
@@ -307,18 +477,18 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
 
   const commitBrightness = (nextPct: number, immediate = false) => {
     setBrightnessPct(nextPct);
-    const nextRaw = Math.max(1, Math.min(255, Math.round((nextPct / 100) * 255)));
+    const brightness = Math.max(1, Math.min(255, Math.round((nextPct / 100) * 255)));
     scheduleService(() => {
       void callService(
         {
           domain: 'light',
           service: 'turn_on',
           target: { entity_id: entity.entity_id },
-          serviceData: { brightness_pct: nextPct },
+          serviceData: { brightness },
         },
         {
           state: 'on',
-          attributes: { ...entity.attributes, brightness: nextRaw },
+          attributes: { ...entity.attributes, brightness },
         },
       );
     }, immediate);
@@ -326,6 +496,7 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
 
   const commitKelvin = (nextKelvin: number, immediate = false) => {
     setKelvin(nextKelvin);
+    setLightTab('white');
     scheduleService(() => {
       void callService(
         {
@@ -348,6 +519,7 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
   };
 
   const commitRgbColor = (rgb: [number, number, number]) => {
+    setLightTab('color');
     void callService(
       {
         domain: 'light',
@@ -366,7 +538,6 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
     );
   };
 
-  // Switch / fan / input_boolean toggle
   const handleSimpleToggle = () => {
     const nextOn = !isOn;
     void callService(
@@ -496,533 +667,496 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
 
   const currentRgb = getLightRgbColor(entity);
   const currentHex = rgbToHex(currentRgb);
+  const [lr, lg, lb] = currentRgb;
+
+  const isHeaderToggleable =
+    entity.domain === 'light' ||
+    entity.domain === 'switch' ||
+    entity.domain === 'fan' ||
+    entity.domain === 'input_boolean';
 
   const iconAccentStyle: React.CSSProperties | undefined =
     entity.domain === 'light' && isOn
       ? {
-          backgroundColor: `rgba(${currentRgb[0]}, ${currentRgb[1]}, ${currentRgb[2]}, 0.2)`,
-          borderColor: `rgba(${currentRgb[0]}, ${currentRgb[1]}, ${currentRgb[2]}, 0.55)`,
-          color: `rgb(${currentRgb[0]}, ${currentRgb[1]}, ${currentRgb[2]})`,
+          backgroundColor: `rgba(${lr}, ${lg}, ${lb}, 0.2)`,
+          borderColor: `rgba(${lr}, ${lg}, ${lb}, 0.55)`,
+          color: `rgb(${lr}, ${lg}, ${lb})`,
+          boxShadow: `0 0 18px -4px rgba(${lr}, ${lg}, ${lb}, 0.6)`,
         }
       : undefined;
 
-  return (
-    <>
-      {/* Click-outside backdrop */}
-      <div
-        className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[1px]"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+  const brightnessFillStyle: React.CSSProperties = isOn
+    ? {
+        background: `linear-gradient(90deg, rgba(${lr}, ${lg}, ${lb}, 0.42) 0%, rgba(${lr}, ${lg}, ${lb}, 0.78) 100%)`,
+        boxShadow: `0 0 22px -6px rgba(${lr}, ${lg}, ${lb}, 0.65)`,
+      }
+    : {
+        background: 'linear-gradient(90deg, rgba(226, 232, 240, 0.16) 0%, rgba(248, 250, 252, 0.28) 100%)',
+      };
 
-      {/* Popover card */}
-      <div
-        ref={cardRef}
-        role="dialog"
-        aria-label={`Ovládání: ${label}`}
-        style={popoverStyle}
-        onClick={(e) => e.stopPropagation()}
-        className={clsx(
-          'glass-popover z-50 rounded-2xl p-4 text-slate-100',
-          isDockedFallback &&
-            'fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 sm:w-[344px]',
-        )}
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <div
-              className={clsx(
-                'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border',
-                entity.domain === 'light' && isOn
-                  ? ''
-                  : isOn || isMediaPlaying
-                    ? 'border-cyan-400/45 bg-cyan-400/15 text-cyan-300'
-                    : 'border-slate-400/20 bg-slate-800/70 text-slate-400',
-              )}
-              style={iconAccentStyle}
-            >
-              <PinIcon icon={pin.icon} entity={entity} className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="truncate text-sm font-semibold text-slate-100">{label}</h3>
-              <p className="truncate text-xs text-slate-400">{getEntitySubtitle(entity)}</p>
-            </div>
+  const hasBothWhiteAndColor = Boolean(
+    capabilities?.supportsColorTemp && capabilities?.supportsColor,
+  );
+
+  return (
+    <div
+      ref={cardRef}
+      role="dialog"
+      aria-label={`Ovládání: ${label}`}
+      style={popoverStyle}
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      className={clsx(
+        'glass-popover animate-spatial-in relative z-50 overflow-hidden rounded-2xl p-4 text-slate-100',
+        isDockedFallback &&
+          'fixed bottom-4 left-4 right-4 sm:left-5 sm:right-auto sm:bottom-5 sm:w-[336px]',
+      )}
+    >
+      {/* Dynamic subtle ambient top glow synced to the active light's color */}
+      {entity.domain === 'light' && isOn && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-14 left-1/2 h-28 w-64 -translate-x-1/2 rounded-full blur-2xl transition-colors duration-500"
+          style={{
+            background: `radial-gradient(circle, rgba(${lr}, ${lg}, ${lb}, 0.34) 0%, transparent 72%)`,
+          }}
+        />
+      )}
+
+      {/* Compact Header with inline power switch & close button */}
+      <div className="relative z-10 flex items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div
+            className={clsx(
+              'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-all duration-300',
+              entity.domain === 'light' && isOn
+                ? ''
+                : isOn || isMediaPlaying
+                  ? 'border-sky-400/45 bg-sky-400/15 text-sky-300'
+                  : 'border-white/12 bg-slate-900/75 text-slate-400',
+            )}
+            style={iconAccentStyle}
+          >
+            <PinIcon icon={pin.icon} entity={entity} className="h-4.5 w-4.5" />
           </div>
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-semibold text-slate-50">{label}</h3>
+            <p className="telemetry-num truncate text-[11px] text-slate-400">
+              {getEntitySubtitle(entity)}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {isHeaderToggleable && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isOn}
+              aria-label={isOn ? `Vypnout ${label}` : `Zapnout ${label}`}
+              onClick={entity.domain === 'light' ? handleLightToggle : handleSimpleToggle}
+              className={clsx(
+                'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-all duration-200',
+                !isOn && 'border-white/15 bg-slate-800/90',
+              )}
+              style={
+                isOn
+                  ? entity.domain === 'light'
+                    ? {
+                        backgroundColor: `rgba(${lr}, ${lg}, ${lb}, 0.82)`,
+                        borderColor: `rgba(${lr}, ${lg}, ${lb}, 0.95)`,
+                        boxShadow: `0 0 14px -2px rgba(${lr}, ${lg}, ${lb}, 0.65)`,
+                      }
+                    : {
+                        backgroundColor: 'rgba(16, 185, 129, 0.85)',
+                        borderColor: 'rgba(52, 211, 153, 0.9)',
+                      }
+                  : undefined
+              }
+            >
+              <span
+                className={clsx(
+                  'inline-block h-4 w-4 rounded-full bg-white shadow-md transition-transform duration-200',
+                  isOn ? 'translate-x-5.5' : 'translate-x-1',
+                )}
+              />
+            </button>
+          )}
 
           <button
             type="button"
             onClick={onClose}
             aria-label="Zavřít ovládání"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-slate-400 transition-colors hover:border-slate-400/20 hover:bg-slate-800/70 hover:text-slate-100"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-slate-400 transition-colors hover:border-white/15 hover:bg-white/8 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
+      </div>
 
-        <div className="mt-4 space-y-4">
-          {/* LIGHT CONTROLS */}
-          {entity.domain === 'light' && capabilities && (
-            <>
-              {/* Power switch row */}
-              <div className="flex items-center justify-between rounded-xl border border-slate-400/12 bg-slate-900/55 px-3 py-2.5">
-                <span className="text-xs font-medium text-slate-300">
-                  {isOn ? 'Světlo zapnuto' : 'Světlo vypnuto'}
-                </span>
+      <div className="relative z-10 mt-3.5 space-y-3">
+        {/* LIGHT CONTROLS */}
+        {entity.domain === 'light' && capabilities && (
+          <>
+            {/* Tactile 40px Capsule Brightness Slider */}
+            {capabilities.supportsBrightness && (
+              <CapsuleSlider
+                value={brightnessPct}
+                min={1}
+                max={100}
+                step={1}
+                label="Jas"
+                valueLabel={`${brightnessPct} %`}
+                icon={<Sun className="h-4 w-4" />}
+                fillStyle={brightnessFillStyle}
+                onDragStart={() => {
+                  draggingSliderRef.current = 'brightness';
+                }}
+                onChange={(v) => commitBrightness(v, false)}
+                onCommit={(v) => {
+                  draggingSliderRef.current = null;
+                  commitBrightness(v, true);
+                }}
+              />
+            )}
+
+            {/* Segmented Mode Control: Bílá | Barvy */}
+            {hasBothWhiteAndColor && (
+              <div
+                role="tablist"
+                aria-label="Režim barvy světla"
+                className="grid grid-cols-2 rounded-xl border border-white/10 bg-slate-950/65 p-0.5 shadow-inner"
+              >
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={isOn}
-                  onClick={handleLightToggle}
+                  role="tab"
+                  aria-selected={lightTab === 'white'}
+                  onClick={() => setLightTab('white')}
                   className={clsx(
-                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-200',
-                    isOn
-                      ? 'border-amber-400/60 bg-amber-500/85'
-                      : 'border-slate-500/35 bg-slate-800',
+                    'flex items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                    lightTab === 'white'
+                      ? 'bg-white/14 text-white shadow-sm ring-1 ring-white/20'
+                      : 'text-slate-400 hover:text-slate-200',
                   )}
                 >
-                  <span
-                    className={clsx(
-                      'inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200',
-                      isOn ? 'translate-x-5.5' : 'translate-x-1',
-                    )}
-                  />
+                  <Thermometer className="h-3.5 w-3.5" />
+                  <span>Bílá</span>
                 </button>
-              </div>
-
-              {/* Brightness slider */}
-              {capabilities.supportsBrightness && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-1.5 font-medium text-slate-300">
-                      <Sun className="h-3.5 w-3.5 text-amber-400" />
-                      Jas
-                    </span>
-                    <span className="font-mono text-xs font-semibold text-amber-300 tabular-nums">
-                      {brightnessPct} %
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={100}
-                    value={brightnessPct}
-                    onPointerDown={() => {
-                      draggingSliderRef.current = 'brightness';
-                    }}
-                    onChange={(e) => commitBrightness(Number(e.target.value), false)}
-                    onPointerUp={(e) => {
-                      draggingSliderRef.current = null;
-                      commitBrightness(Number((e.target as HTMLInputElement).value), true);
-                    }}
-                    onTouchEnd={(e) => {
-                      draggingSliderRef.current = null;
-                      commitBrightness(Number((e.target as HTMLInputElement).value), true);
-                    }}
-                    aria-label="Jas světla"
-                    className="w-full"
-                    style={{
-                      background: `linear-gradient(90deg, rgba(245, 158, 11, 0.9) 0%, rgba(251, 191, 36, 0.9) ${brightnessPct}%, rgba(148, 163, 184, 0.2) ${brightnessPct}%)`,
-                    }}
-                  />
-                </div>
-              )}
-
-              {/* Color Temperature Kelvin slider */}
-              {capabilities.supportsColorTemp && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-1.5 font-medium text-slate-300">
-                      <Thermometer className="h-3.5 w-3.5 text-sky-300" />
-                      Teplota bílé
-                    </span>
-                    <span className="font-mono text-xs font-semibold text-slate-200 tabular-nums">
-                      {kelvin} K
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={capabilities.minColorTempKelvin}
-                    max={capabilities.maxColorTempKelvin}
-                    step={50}
-                    value={Math.max(
-                      capabilities.minColorTempKelvin,
-                      Math.min(capabilities.maxColorTempKelvin, kelvin),
-                    )}
-                    onPointerDown={() => {
-                      draggingSliderRef.current = 'kelvin';
-                    }}
-                    onChange={(e) => commitKelvin(Number(e.target.value), false)}
-                    onPointerUp={(e) => {
-                      draggingSliderRef.current = null;
-                      commitKelvin(Number((e.target as HTMLInputElement).value), true);
-                    }}
-                    onTouchEnd={(e) => {
-                      draggingSliderRef.current = null;
-                      commitKelvin(Number((e.target as HTMLInputElement).value), true);
-                    }}
-                    aria-label="Teplota bílé v Kelvinech"
-                    className="w-full"
-                    style={{
-                      background:
-                        'linear-gradient(90deg, #ff9636 0%, #ffd89b 42%, #f8fafc 72%, #bae6fd 100%)',
-                    }}
-                  />
-                  <div className="flex items-center justify-between gap-1.5 pt-0.5">
-                    {[
-                      { label: 'Teplá', value: 2700 },
-                      { label: 'Neutrální', value: 4000 },
-                      { label: 'Denní', value: 5500 },
-                    ].map((preset) => {
-                      const clamped = Math.max(
-                        capabilities.minColorTempKelvin,
-                        Math.min(capabilities.maxColorTempKelvin, preset.value),
-                      );
-                      const active = Math.abs(kelvin - clamped) <= 150 && !entity.attributes.rgb_color;
-                      return (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          onClick={() => commitKelvin(clamped, true)}
-                          className={clsx(
-                            'flex-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors',
-                            active
-                              ? 'border-amber-400/55 bg-amber-500/15 text-amber-200'
-                              : 'border-slate-400/15 bg-slate-900/50 text-slate-400 hover:border-slate-300/30 hover:text-slate-200',
-                          )}
-                        >
-                          {preset.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* RGB Color Picker */}
-              {capabilities.supportsColor && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-1.5 font-medium text-slate-300">
-                      <Palette className="h-3.5 w-3.5 text-sky-400" />
-                      Barva RGB
-                    </span>
-                    <label className="relative flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-400/20 bg-slate-900/60 px-2 py-0.5 text-[11px] text-slate-300 transition-colors hover:border-sky-400/50 hover:text-slate-100">
-                      <span
-                        className="h-3 w-3 rounded-full border border-white/30"
-                        style={{ backgroundColor: currentHex }}
-                      />
-                      <span>Vlastní</span>
-                      <input
-                        type="color"
-                        value={currentHex}
-                        onChange={(e) => commitRgbColor(hexToRgb(e.target.value))}
-                        aria-label="Vybrat vlastní RGB barvu"
-                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                      />
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-8 gap-1.5">
-                    {COLOR_SWATCHES.map((swatch) => {
-                      const isMatch =
-                        Array.isArray(entity.attributes.rgb_color) &&
-                        Math.abs(entity.attributes.rgb_color[0] - swatch.rgb[0]) < 18 &&
-                        Math.abs(entity.attributes.rgb_color[1] - swatch.rgb[1]) < 18 &&
-                        Math.abs(entity.attributes.rgb_color[2] - swatch.rgb[2]) < 18;
-                      return (
-                        <button
-                          key={swatch.hex}
-                          type="button"
-                          title={swatch.name}
-                          aria-label={`Barva: ${swatch.name}`}
-                          onClick={() => commitRgbColor(swatch.rgb)}
-                          className={clsx(
-                            'h-7 w-full rounded-lg border transition-transform hover:scale-110 active:scale-95',
-                            isMatch
-                              ? 'border-white ring-2 ring-sky-400/70'
-                              : 'border-white/20',
-                          )}
-                          style={{ backgroundColor: swatch.hex }}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* SWITCH / OUTLET / FAN / INPUT_BOOLEAN CONTROLS */}
-          {(entity.domain === 'switch' ||
-            entity.domain === 'input_boolean' ||
-            entity.domain === 'fan') && (
-            <>
-              <div className="flex items-center justify-between rounded-xl border border-slate-400/12 bg-slate-900/55 px-3.5 py-3">
-                <div className="flex items-center gap-2">
-                  <Power className={clsx('h-4 w-4', isOn ? 'text-cyan-300' : 'text-slate-500')} />
-                  <span className="text-sm font-medium text-slate-200">
-                    {isOn ? 'Napájení zapnuto' : 'Napájení vypnuto'}
-                  </span>
-                </div>
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={isOn}
-                  onClick={handleSimpleToggle}
+                  role="tab"
+                  aria-selected={lightTab === 'color'}
+                  onClick={() => setLightTab('color')}
                   className={clsx(
-                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-200',
-                    isOn
-                      ? 'border-cyan-400/60 bg-cyan-500/85'
-                      : 'border-slate-500/35 bg-slate-800',
+                    'flex items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                    lightTab === 'color'
+                      ? 'bg-white/14 text-white shadow-sm ring-1 ring-white/20'
+                      : 'text-slate-400 hover:text-slate-200',
                   )}
                 >
-                  <span
-                    className={clsx(
-                      'inline-block h-4 w-4 rounded-full bg-white shadow transition-transform duration-200',
-                      isOn ? 'translate-x-5.5' : 'translate-x-1',
-                    )}
-                  />
+                  <Palette className="h-3.5 w-3.5" />
+                  <span>Barvy</span>
                 </button>
               </div>
+            )}
 
-              {livePowerWatts !== null && (
-                <div className="rounded-xl border border-cyan-400/20 bg-gradient-to-br from-cyan-950/35 to-slate-900/65 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-xs font-medium text-cyan-200/85">
-                      <Zap className="h-3.5 w-3.5 text-cyan-400" />
-                      Aktuální příkon
-                    </span>
-                    {powerEntity && (
-                      <span className="truncate max-w-[140px] text-[10px] text-slate-400">
-                        {getEntityFriendlyName(powerEntity)}
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1.5 flex items-baseline gap-1.5">
-                    <span className="font-mono text-2xl font-bold tracking-tight text-slate-50 tabular-nums">
-                      {livePowerWatts >= 10 ? Math.round(livePowerWatts) : livePowerWatts.toFixed(1)}
-                    </span>
-                    <span className="font-mono text-xs font-medium text-cyan-300">W</span>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {/* CLIMATE CONTROLS */}
-          {entity.domain === 'climate' && (
-            <>
-              <div className="rounded-xl border border-slate-400/15 bg-slate-900/55 p-3.5">
-                <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span>
-                    Aktuální:{' '}
-                    <strong className="font-mono text-slate-200">
-                      {typeof currentTemp === 'number' ? `${currentTemp.toFixed(1)} °C` : '—'}
-                    </strong>
-                  </span>
-                  {typeof entity.attributes.current_humidity === 'number' && (
-                    <span>
-                      Vlhkost:{' '}
-                      <strong className="font-mono text-slate-200">
-                        {Math.round(entity.attributes.current_humidity)} %
-                      </strong>
-                    </span>
-                  )}
-                </div>
-
-                <div className="mt-3 flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleClimateStep(-tempStep)}
-                    disabled={targetTemp <= minTemp}
-                    aria-label="Snížit cílovou teplotu"
-                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-400/20 bg-slate-800/75 text-slate-200 transition-colors hover:border-sky-400/50 hover:text-sky-300 disabled:opacity-40"
-                  >
-                    <Minus className="h-4 w-4" />
-                  </button>
-
-                  <div className="text-center">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                      Cílová teplota
-                    </div>
-                    <div className="font-mono text-2xl font-bold text-amber-300 tabular-nums">
-                      {targetTemp.toFixed(1)} °C
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleClimateStep(tempStep)}
-                    disabled={targetTemp >= maxTemp}
-                    aria-label="Zvýšit cílovou teplotu"
-                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-400/20 bg-slate-800/75 text-slate-200 transition-colors hover:border-amber-400/50 hover:text-amber-300 disabled:opacity-40"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {hvacModes.map((mode) => {
-                  const active = entity.state === mode;
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => handleClimateMode(mode)}
-                      className={clsx(
-                        'flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition-colors',
-                        active
-                          ? mode === 'heat'
-                            ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                            : mode === 'cool'
-                              ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
-                              : 'border-slate-300/45 bg-slate-700/70 text-slate-100'
-                          : 'border-slate-400/15 bg-slate-900/55 text-slate-400 hover:border-slate-300/30 hover:text-slate-200',
-                      )}
-                    >
-                      {mode === 'heat' && <Flame className="h-3.5 w-3.5" />}
-                      {mode === 'cool' && <Snowflake className="h-3.5 w-3.5" />}
-                      {mode === 'auto' && <Wind className="h-3.5 w-3.5" />}
-                      <span>{HVAC_MODE_LABELS[mode] ?? mode}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          {/* MEDIA PLAYER CONTROLS */}
-          {entity.domain === 'media_player' && (
-            <>
-              <div className="rounded-xl border border-slate-400/15 bg-slate-900/55 p-3">
-                <div className="truncate text-sm font-semibold text-slate-100">
-                  {entity.attributes.media_title ||
-                    (isMediaOn ? 'Nic se právě nepřehrává' : 'Zařízení je vypnuté')}
-                </div>
-                {(entity.attributes.media_artist || entity.attributes.app_name || entity.attributes.source) && (
-                  <div className="mt-0.5 truncate text-xs text-slate-400">
-                    {[entity.attributes.media_artist, entity.attributes.app_name || entity.attributes.source]
-                      .filter(Boolean)
-                      .join(' • ')}
-                  </div>
-                )}
-
-                <div className="mt-3 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleMediaPlayPause}
-                    disabled={!isMediaOn}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 disabled:opacity-40"
-                  >
-                    {isMediaPlaying ? (
-                      <>
-                        <Pause className="h-3.5 w-3.5" />
-                        Pozastavit
-                      </>
-                    ) : (
-                      <>
-                        <Play className="h-3.5 w-3.5" />
-                        Přehrát
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleMediaPower}
-                    aria-label={isMediaOn ? 'Vypnout přehrávač' : 'Zapnout přehrávač'}
-                    className={clsx(
-                      'flex h-9 w-9 items-center justify-center rounded-xl border transition-colors',
-                      isMediaOn
-                        ? 'border-amber-400/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                        : 'border-slate-400/20 bg-slate-800/70 text-slate-400 hover:text-slate-100',
-                    )}
-                  >
-                    <Power className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
+            {/* WHITE MODE: Tactile Kelvin Capsule Slider + Presets */}
+            {capabilities.supportsColorTemp && (!hasBothWhiteAndColor || lightTab === 'white') && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <button
-                    type="button"
-                    onClick={handleMediaMute}
-                    className="flex items-center gap-1.5 font-medium text-slate-300 transition-colors hover:text-sky-300"
-                  >
-                    {isMuted ? (
-                      <VolumeX className="h-3.5 w-3.5 text-rose-400" />
-                    ) : (
-                      <Volume2 className="h-3.5 w-3.5 text-sky-400" />
-                    )}
-                    <span>{isMuted ? 'Ztlumeno' : 'Hlasitost'}</span>
-                  </button>
-                  <span className="font-mono text-xs font-semibold text-sky-300 tabular-nums">
-                    {volumePct} %
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={volumePct}
-                  disabled={!isMediaOn}
-                  onPointerDown={() => {
-                    draggingSliderRef.current = 'volume';
-                  }}
-                  onChange={(e) => commitVolume(Number(e.target.value), false)}
-                  onPointerUp={(e) => {
-                    draggingSliderRef.current = null;
-                    commitVolume(Number((e.target as HTMLInputElement).value), true);
-                  }}
-                  onTouchEnd={(e) => {
-                    draggingSliderRef.current = null;
-                    commitVolume(Number((e.target as HTMLInputElement).value), true);
-                  }}
-                  aria-label="Hlasitost přehrávače"
-                  className="w-full"
-                />
-              </div>
-            </>
-          )}
-
-          {/* SENSOR / BINARY SENSOR / GENERIC FALLBACK */}
-          {entity.domain !== 'light' &&
-            entity.domain !== 'switch' &&
-            entity.domain !== 'input_boolean' &&
-            entity.domain !== 'fan' &&
-            entity.domain !== 'climate' &&
-            entity.domain !== 'media_player' && (
-              <div className="rounded-xl border border-slate-400/15 bg-slate-900/55 p-3.5">
-                <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span className="flex items-center gap-1.5">
-                    <Activity className="h-3.5 w-3.5 text-sky-400" />
-                    Aktuální stav
-                  </span>
-                  <span className="text-[11px] text-slate-500">
-                    {formatRelativeTimeCz(entity.last_updated)}
-                  </span>
-                </div>
-                <div className="mt-2 flex items-baseline gap-1.5">
-                  <span className="font-mono text-2xl font-bold text-slate-100">
-                    {entity.domain === 'binary_sensor'
-                      ? formatBinarySensorState(entity)
-                      : entity.state}
-                  </span>
-                  {entity.attributes.unit_of_measurement && (
-                    <span className="font-mono text-sm text-sky-300">
-                      {entity.attributes.unit_of_measurement}
-                    </span>
+                <CapsuleSlider
+                  value={Math.max(
+                    capabilities.minColorTempKelvin,
+                    Math.min(capabilities.maxColorTempKelvin, kelvin),
                   )}
-                </div>
-                <div className="mt-2 truncate font-mono text-[10px] text-slate-500">
-                  {entity.entity_id}
+                  min={capabilities.minColorTempKelvin}
+                  max={capabilities.maxColorTempKelvin}
+                  step={50}
+                  label="Teplota bílé"
+                  valueLabel={`${kelvin} K`}
+                  icon={<Thermometer className="h-4 w-4" />}
+                  trackBackground="linear-gradient(90deg, #ff9636 0%, #ffd89b 42%, #f8fafc 74%, #bae6fd 100%)"
+                  showThumbIndicator
+                  onDragStart={() => {
+                    draggingSliderRef.current = 'kelvin';
+                  }}
+                  onChange={(v) => commitKelvin(v, false)}
+                  onCommit={(v) => {
+                    draggingSliderRef.current = null;
+                    commitKelvin(v, true);
+                  }}
+                />
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { label: 'Teplá', value: 2700 },
+                    { label: 'Neutrální', value: 4000 },
+                    { label: 'Denní', value: 5500 },
+                  ].map((preset) => {
+                    const clamped = Math.max(
+                      capabilities.minColorTempKelvin,
+                      Math.min(capabilities.maxColorTempKelvin, preset.value),
+                    );
+                    const active = Math.abs(kelvin - clamped) <= 150 && !entity.attributes.rgb_color;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => commitKelvin(clamped, true)}
+                        className={clsx(
+                          'rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition-all cursor-pointer active:scale-95',
+                          active
+                            ? 'border-white/30 bg-white/14 text-white'
+                            : 'border-white/10 bg-slate-950/45 text-slate-400 hover:border-white/20 hover:text-slate-100',
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
-        </div>
+
+            {/* COLOR MODE: Curated Swatches + Custom Color Picker */}
+            {capabilities.supportsColor && (!hasBothWhiteAndColor || lightTab === 'color') && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-300">Rychlé barvy</span>
+                  <label className="relative flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-slate-950/60 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:border-white/30 hover:text-white">
+                    <span
+                      className="h-3 w-3 rounded-full border border-white/40"
+                      style={{ backgroundColor: currentHex }}
+                    />
+                    <span>Vlastní</span>
+                    <input
+                      type="color"
+                      value={currentHex}
+                      onChange={(e) => commitRgbColor(hexToRgb(e.target.value))}
+                      aria-label="Vybrat vlastní RGB barvu"
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-cols-8 gap-1.5">
+                  {COLOR_SWATCHES.map((swatch) => {
+                    const isMatch =
+                      Array.isArray(entity.attributes.rgb_color) &&
+                      Math.abs(entity.attributes.rgb_color[0] - swatch.rgb[0]) < 18 &&
+                      Math.abs(entity.attributes.rgb_color[1] - swatch.rgb[1]) < 18 &&
+                      Math.abs(entity.attributes.rgb_color[2] - swatch.rgb[2]) < 18;
+                    return (
+                      <button
+                        key={swatch.hex}
+                        type="button"
+                        title={swatch.name}
+                        aria-label={`Barva: ${swatch.name}`}
+                        onClick={() => commitRgbColor(swatch.rgb)}
+                        className={clsx(
+                          'h-8 w-full rounded-xl border transition-transform hover:scale-110 active:scale-95 cursor-pointer',
+                          isMatch
+                            ? 'border-white ring-2 ring-white/60 scale-105'
+                            : 'border-white/20',
+                        )}
+                        style={{
+                          backgroundColor: swatch.hex,
+                          boxShadow: isMatch ? `0 0 14px ${swatch.hex}99` : undefined,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* SWITCH / OUTLET / FAN DETAILS */}
+        {(entity.domain === 'switch' || entity.domain === 'fan' || entity.domain === 'input_boolean') && (
+          <div className="space-y-2.5">
+            {livePowerWatts !== null ? (
+              <div className="flex items-center justify-between rounded-xl border border-sky-400/20 bg-sky-950/25 px-3.5 py-2.5">
+                <div className="flex items-center gap-2 text-xs text-sky-200">
+                  <Zap className="h-4 w-4 text-sky-300" />
+                  <span>Aktuální příkon</span>
+                </div>
+                <span className="telemetry-num text-base font-bold text-sky-100">
+                  {Math.round(livePowerWatts)} W
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-950/45 px-3.5 py-2.5 text-xs text-slate-400">
+                <span>Aktualizováno</span>
+                <span className="telemetry-num text-slate-300">
+                  {formatRelativeCz(entity.last_updated)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* CLIMATE CONTROLS */}
+        {entity.domain === 'climate' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-950/50 px-3.5 py-3">
+              <div>
+                <div className="text-[11px] text-slate-400">Aktuální teplota</div>
+                <div className="telemetry-num text-lg font-bold text-slate-50">
+                  {typeof currentTemp === 'number' ? `${currentTemp.toFixed(1)} °C` : '—'}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleClimateStep(-tempStep)}
+                  disabled={targetTemp <= minTemp}
+                  aria-label="Snížit cílovou teplotu"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-slate-900/80 text-slate-200 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40 cursor-pointer"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <div className="min-w-[60px] text-center">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">Cíl</div>
+                  <div className="telemetry-num text-sm font-bold text-amber-300">
+                    {targetTemp.toFixed(1)} °C
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleClimateStep(tempStep)}
+                  disabled={targetTemp >= maxTemp}
+                  aria-label="Zvýšit cílovou teplotu"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/15 bg-slate-900/80 text-slate-200 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {hvacModes.map((mode) => {
+                const active = entity.state === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => handleClimateMode(mode)}
+                    className={clsx(
+                      'flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                      active
+                        ? 'border-amber-400/50 bg-amber-500/18 text-amber-100'
+                        : 'border-white/10 bg-slate-950/45 text-slate-400 hover:border-white/20 hover:text-slate-100',
+                    )}
+                  >
+                    {HVAC_LABELS[mode] ?? mode}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* MEDIA PLAYER CONTROLS */}
+        {entity.domain === 'media_player' && (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-white/10 bg-slate-950/50 px-3.5 py-2.5">
+              <div className="truncate text-xs font-semibold text-slate-100">
+                {entity.attributes.media_title || entity.attributes.app_name || 'Nic se nepřehrává'}
+              </div>
+              <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                {[entity.attributes.media_artist, entity.attributes.app_name]
+                  .filter(Boolean)
+                  .join(' • ') || getEntitySubtitle(entity)}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleMediaPower}
+                aria-label={isMediaOn ? 'Vypnout přehrávač' : 'Zapnout přehrávač'}
+                className={clsx(
+                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors cursor-pointer',
+                  isMediaOn
+                    ? 'border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                    : 'border-white/12 bg-slate-900/70 text-slate-400 hover:text-white',
+                )}
+              >
+                <Power className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleMediaPlayPause}
+                className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/18 px-3 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-500/28 cursor-pointer"
+              >
+                {isMediaPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                <span>{isMediaPlaying ? 'Pozastavit' : 'Přehrát'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleMediaMute}
+                aria-label={isMuted ? 'Zapnout zvuk' : 'Ztlumit zvuk'}
+                className={clsx(
+                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors cursor-pointer',
+                  isMuted
+                    ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                    : 'border-white/12 bg-slate-900/70 text-slate-300 hover:text-white',
+                )}
+              >
+                {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+            </div>
+
+            <CapsuleSlider
+              value={volumePct}
+              min={0}
+              max={100}
+              step={1}
+              heightClass="h-9"
+              label="Hlasitost"
+              valueLabel={`${volumePct} %`}
+              icon={isMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              fillStyle={{
+                background: 'linear-gradient(90deg, rgba(56, 189, 248, 0.38) 0%, rgba(56, 189, 248, 0.72) 100%)',
+              }}
+              onDragStart={() => {
+                draggingSliderRef.current = 'volume';
+              }}
+              onChange={(v) => commitVolume(v, false)}
+              onCommit={(v) => {
+                draggingSliderRef.current = null;
+                commitVolume(v, true);
+              }}
+            />
+          </div>
+        )}
+
+        {/* SENSOR / BINARY SENSOR READOUT */}
+        {(entity.domain === 'sensor' || entity.domain === 'binary_sensor') && (
+          <div className="rounded-xl border border-white/10 bg-slate-950/50 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <Activity className="h-4 w-4 text-sky-300" />
+                <span>Aktuální hodnota</span>
+              </div>
+              <div className="telemetry-num text-base font-bold text-slate-50">
+                {entity.domain === 'binary_sensor'
+                  ? entity.state === 'on'
+                    ? 'Aktivní'
+                    : 'Neaktivní'
+                  : `${entity.state}${entity.attributes.unit_of_measurement ? ` ${entity.attributes.unit_of_measurement}` : ''}`}
+              </div>
+            </div>
+            <div className="mt-2 flex items-center justify-between border-t border-white/8 pt-2 text-[11px] text-slate-400">
+              <span>Poslední aktualizace</span>
+              <span className="telemetry-num text-slate-300">
+                {formatRelativeCz(entity.last_updated)}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
-    </>
+    </div>
   );
 };
