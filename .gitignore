@@ -11,6 +11,7 @@ web/dist/
 
 # Environment & secrets
 .env
+.env.deploy
 .env.local
 .env.*.local
 
