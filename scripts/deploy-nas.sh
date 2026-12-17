@@ -131,14 +131,18 @@ if [[ "$NO_BUILD" == "true" ]]; then
   COMPOSE_FLAGS="up -d"
 fi
 
-ssh "${SSH_BASE_ARGS[@]}" "$SSH_TARGET" bash -s -- "$NAS_APP_DIR" "$NAS_PORT" "$COMPOSE_FLAGS" <<'REMOTE_EOF'
+# ssh joins its arguments into one remote command line, so quote each one for the
+# remote shell; otherwise "up -d --build" splits and only "up" reaches compose.
+REMOTE_CMD="bash -s -- $(printf '%q ' "$NAS_APP_DIR" "$NAS_PORT" "$COMPOSE_FLAGS")"
+ssh "${SSH_BASE_ARGS[@]}" "$SSH_TARGET" "$REMOTE_CMD" <<'REMOTE_EOF'
 set -euo pipefail
 APP_DIR="$1"
 PORT="$2"
 COMPOSE_FLAGS="$3"
 
 # shellcheck disable=SC2086
-docker compose --project-directory "$APP_DIR" $COMPOSE_FLAGS
+# </dev/null: keep compose from reading the rest of this script from stdin
+docker compose --project-directory "$APP_DIR" $COMPOSE_FLAGS </dev/null
 
 echo "==> Waiting for container health endpoint..."
 HEALTH_JSON=""
