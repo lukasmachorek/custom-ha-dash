@@ -1,8 +1,8 @@
 <div align="center">
 
-# Domov • Spatial Glass 3D Home Assistant Dashboard & NAS Gateway
+# Domov • GlassHome Dark-Orange 3D Home Assistant Dashboard
 
-**Futuristický Smart Home kokpit ve stylu *Spatial Glass / Cockpit HUD* s full-bleed interaktivní 3D mapou bytu, živou světelnou září, telemetrií spotřeby a lehkou NAS API/WebSocket bránou.**
+**Moderní Smart Home dashboard ve stylu *GlassHome Dark-Orange Bento* s interaktivním 3D půdorysem bytu, živou světelnou září, telemetrií spotřeby a lehkou NAS API/WebSocket bránou.**
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=0B1120)](https://react.dev/)
@@ -12,7 +12,7 @@
 
 <br />
 
-<img src="docs/screenshots/dashboard-night.png" alt="Spatial Glass 3D Home Assistant Dashboard – Noční HUD scéna" width="100%" />
+<img src="docs/screenshots/dashboard-night.png" alt="GlassHome Dark-Orange Bento 3D Home Assistant Dashboard – Noční scéna" width="100%" />
 
 </div>
 
@@ -20,11 +20,11 @@
 
 ## O projektu
 
-**Domov** spojuje prémiový **Spatial Glass / Cockpit HUD** frontend (inspirovaný Apple VisionOS a moderními automotive kokpity) s bezpečnou **Fastify 5 API + WebSocket bránou** běžící v jediném lehkém Docker kontejneru (~70–90 MB RAM na Raspberry Pi / CasaOS).
+**Domov** spojuje prémiový **GlassHome Dark-Orange Bento** frontend (matný uhlík `#0b0b0d`, zaoblené skleněné karty `#161619` se světelnou horní hranou, teplý oranžový akcent `#ff6b1a` a spodní plovoucí dock) s bezpečnou **Fastify 5 API + WebSocket bránou** běžící v jediném lehkém Docker kontejneru (~70–90 MB RAM na Raspberry Pi / CasaOS).
 
-- **Full-bleed 3D kokpit (`100vw × 100vh`)** – 3D půdorys bytu leží nad jemnou blueprint tečkovanou mřížkou s reaktivní ambientní září, zatímco všechny ovládací panely z kouřového skla se světelnou horní hranou (*Specular Rim*) levitují nad scénou.
+- **Asymetrický 50 / 50 Bento grid** – vlevo velká interaktivní 3D mapa bytu se stavovými pilulkami a rychlými akcemi, vpravo 2×2 chytré dlaždice (**Média / 3D tiskárna Klipper**, **Živá aktivita**, **Klima s vertikálním oranžovým posuvníkem**, **Všechna světla se studiovou Edison žárovkou**).
 - **Zero-leak bezpečnost pro Tailscale Funnel** – `HA_TOKEN` nikdy neopouští backend na NASu; klienti komunikují výhradně přes zabezpečené `/api/v1` a `/ws/v1` (připraveno i pro budoucí mobilní aplikaci).
-- **Živá synchronizace v milisekundách** – změny z vypínačů na zdi, automatizací i mobilu se okamžitě promítají do 3D světelné záře, wattmetrů a sparkline grafu.
+- **Živá synchronizace v milisekundách** – změny z vypínačů na zdi, automatizací i mobilu se okamžitě promítají do 3D světelné záře, wattmetrů, feedu aktivit i sparkline grafu spotřeby.
 
 ---
 
@@ -33,21 +33,33 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/dashboard-day.png" alt="Denní 3D render bytu" />
+      <img src="docs/screenshots/dashboard-day.png" alt="GlassHome Dark-Orange Bento – Denní 3D scéna" />
       <br />
-      <sub><strong>Denní 3D scéna</strong> – automatický crossfade podle <code>sun.sun</code> nebo ručního přepínače <code>Auto | Den | Noc</code></sub>
+      <sub><strong>Denní 3D scéna</strong> – automatický crossfade podle <code>sun.sun</code> nebo přepínače <code>Den / Noc</code> přímo v Hero kartě</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/device-popover-rgb.png" alt="Neblokující ovládání světla" />
+      <img src="docs/screenshots/device-popover-rgb.png" alt="Neblokující ovládání světla RGB a teploty bílé" />
       <br />
       <sub><strong>Neblokující Spatial Popover</strong> – kapsulové slidery (<code>40 px</code>), přepínač <code>Bílá | Barvy</code> a živý náhled na 3D mapě</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
+      <img src="docs/screenshots/energy-telemetry.png" alt="Spotřeba energie se sparkline křivkou, počasí a média" />
+      <br />
+      <sub><strong>Energie &amp; Telemetrie</strong> – SVG sparkline průběhu příkonu, laser-tip bary a ochrana citlivých zásuvek (<code>hold 1,2 s</code>)</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/rooms-scenes.png" alt="Místnosti a rychlé scény" />
+      <br />
+      <sub><strong>Místnosti &amp; Scény</strong> – rychlé akce, ovládání po zónách a sjednocené počty aktivních světel</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
       <img src="docs/screenshots/kiosk-mode.png" alt="Nástěnný Kiosk HUD režim" />
       <br />
-      <sub><strong>Nástěnný Kiosk HUD</strong> – celoobrazovkový dotykový režim pro tablet s hodinami, počasím a rychlými scénami</sub>
+      <sub><strong>Nástěnný Kiosk režim</strong> – celoobrazovkový dotykový režim pro tablet s hodinami, počasím a rychlými scénami</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/edit-mode.png" alt="Vestavěný Editor 3D mapy" />
@@ -59,28 +71,24 @@
 
 ---
 
-## Klíčové funkce (Spatial Glass / Cockpit HUD)
+## Klíčové funkce
 
-### 1. Full-bleed 3D mapa bytu & HUD vrstva
-- **Blueprint mřížka & reaktivní ambientní záře** – tečkované technické pozadí s radiální maskou do `#05080f`, architektonické zaměřovací L-závorky v rozích scény a jemná ambientní záře za bytem reagující na počet a barvu rozsvícených světel.
-- **Den / Noc / Auto crossfade** – plynulé prolínání pixelově zarovnaných průhledných 3D renderů (`floorplan-day.webp` & `floorplan-night.webp`) podle `sun.sun` nebo ručního přepínače.
-- **Dynamický Light Glow** – vrstva `LightGlowLayer` (`mix-blend-mode: screen`) vykresluje barevnou záři podle `rgb_color` nebo převodu `color_temp_kelvin` a jasu každého světla bez ořezu u zdí.
-- **Prostorové piny & živá zátěž** – piny se proporcionálně škálují od mobilu (`24 px`) po desktop (`38 px`), zobrazují kontrastní pilulky hodnot (`%`, `W`) čitelné i za dne a u zatížených zásuvek (`≥ 35 W`) přidávají jemný pomalý *breathing* pulz.
-- **Zoom, Pan & dotykový Kiosk** – přiblížení (`0.85× – 2.2×`), podpora `long-press` pro otevření detailu na dotykovém displeji a automatické skrytí myších nápověd v Kiosk režimu.
+### 1. GlassHome Dark-Orange Bento přehled (`Domov`)
+- **Plovoucí horní lišta (`TopBar`)** – oranžový symbol domova, živý status (`LIVE` / `DEMO`), český pozdrav s datem, časem, venkovní teplotou/počasím, zářící oranžová pilulka rozsvícených světel a rychlý vstup do úprav mapy.
+- **Hero 3D mapa bytu (`HeroFloorplanCard`)** – interaktivní 3D půdorys s plynulým prolínáním denního a nočního renderu (`floorplan-day.webp` & `floorplan-night.webp`), `LightGlowLayer` barevnou září (`mix-blend-mode: screen`), proporcionálně škálovanými piny (`24–38 px`), živými wattmetry, horními stavovými pilulkami a spodní lištou rychlých akcí.
+- **Adaptivní dlaždice Média / 3D tiskárna (`MediaOrPrinterTile`)** – zobrazuje aktivní přehrávač médií (TV / reproduktory), nebo se automaticky přepne na telemetrii **3D tiskárny (Klipper)** + čističky vzduchu **Core 200S**.
+- **Živá aktivita (`ActivityFeedTile`)** – chronologický přehled posledních událostí z Home Assistanta se zářícími oranžovými tečkami a přepínáním na klik.
+- **Klima & Termostat (`ClimateDialTile`)** – velký `tabular-nums` ukazatel cílové teploty se svislým tečkovaným oranžovým posuvníkem a přepínačem režimů.
+- **Všechna světla (`AllLightsBulbTile`)** – ikonická karta se studiovou matně černou závěsnou Edison žárovkou (`bulb-orange.jpg`), která se dynamicky rozsvěcí a stmívá podle stavu světel, plus 4 rychlé akce.
+- **Spodní plovoucí dock (`BottomDock`)** – rychlé přepínání mezi sekcemi **Domov**, **Místnosti & Scény**, **Energie & Telemetrie**, **Celá 3D mapa & Kiosk** a **Nastavení & HA Discovery**.
 
-### 2. Neblokující Spatial ovládání zařízení
-- **Živý náhled bez ztmavení scény** – `DevicePopover` se otevírá jako levitující skleněná karta vedle vybraného pinu bez tmavého overlaye, takže při tažení jasu či RGB rovnou sleduješ měnící se osvětlení bytu.
-- **Kompaktní hlavička & režimy `Bílá | Barvy`** – vypínač je integrovaný přímo v hlavičce s barevnou září synchronizovanou se světlem; u RGB+CCT světel odděluje teplotu bílé a barvy čistý segmented přepínač.
-- **Hmatové kapsulové slidery (`40 px`)** – styl Apple Home / VisionOS se svítící výplní a `tabular-nums` hodnotou přímo uvnitř lišty (včetně plynulého gradientu `2200 K – 6500 K` u teploty bílé).
-
-### 3. Levitující horní lišta & pravý kokpit panel
-- **Čistá hierarchie horní lišty** – pulzující indikátor `LIVE` / `DEMO`, živá telemetrie (`rozsvíceno`, venkovní teplota), `Auto | Den | Noc`, rychlé `Hledat (⌘K)`, `Kiosk` a oddělený dropdown **Nastavení** (`Upravit mapu`, `HA Discovery`, `Odhlásit se`).
-- **Telemetrie spotřeby energie** – součet wattmetrů + odhad příkonu aktivních světel, **SVG liniová sparkline křivka** s glow gradientem, tenké `4 px` **laser-tip progress bary**, přesně zarovnané sloupce `Příkon` / `Podíl` a **ochrana citlivých zásuvek (`hold 1,2 s` s kruhovým SVG indikátorem)** proti nechtěnému vypnutí PC, stolů či 3D tiskárny.
-- **Rychlé scény, Místnosti, Počasí & Klima, Média & Systém** – adaptivní widgety z kouřového skla, které se automaticky přizpůsobí nalezeným entitám z tvého Home Assistanta.
-- **Příkazová paleta (`Ctrl+K` / `⌘K`)** – vyhledávání bez diakritiky přes všechny entity i rychlé akce včetně funkce *Najít na mapě*.
+### 2. Neblokující Spatial ovládání & telemetrie
+- **Živý náhled bez ztmavení scény (`DevicePopover`)** – otevírá se jako levitující skleněná karta vedle vybraného pinu (pravý klik nebo `long-press` na dotyku), s hmatovými kapsulovými slidery (`40 px`), plynulým gradientem `2200 K – 6500 K` a přepínačem `Bílá | Barvy`.
+- **Telemetrie spotřeby (`EnergyOverviewWidget`)** – součet wattmetrů + odhad příkonu aktivních světel, **SVG sparkline křivka** s glow gradientem, tenké `4 px` **laser-tip progress bary**, přesné zarovnání sloupců a **ochrana citlivých zásuvek (`hold 1,2 s`)** proti nechtěnému vypnutí PC či 3D tiskárny.
+- **Příkazová paleta (`Ctrl+K` / `⌘K`)** – vyhledávání bez diakritiky přes všechny entity a rychlé akce včetně funkce *Najít na mapě*.
 - **HA Discovery Inspector** – kompletní přehled oblastí, zařízení, entit a capability odznaků (`RGB`, `Kelvin`, `Jas`) s **JSON exportem** jedním klikem.
 
-### 4. Bezpečnost & spolehlivost na Raspberry Pi NAS
+### 3. Bezpečnost & spolehlivost na Raspberry Pi NAS
 - `HA_TOKEN` zůstává výhradně v `.env` na serveru.
 - Autentizace přes Node `crypto.scrypt` (`timingSafeEqual`) + podepsaný HS256 JWT (`HttpOnly` cookie pro web, `Bearer` token pro mobilní klienty).
 - Přísný rate-limiting přihlášení (5 pokusů / 15 min, `TRUST_PROXY=true` pro Tailscale Funnel).
@@ -93,7 +101,7 @@
 ```mermaid
 flowchart LR
     subgraph Clients["Klienti"]
-        WEB["Spatial Glass Web HUD (PC / Tablet / Mobil)\nReact 19 + Vite 6 + Tailwind v4"]
+        WEB["GlassHome Dark-Orange Web UI (PC / Tablet / Mobil)\nReact 19 + Vite 6 + Tailwind v4"]
         MOB["Budoucí mobilní aplikace\n(React Native / Flutter)"]
     end
 
@@ -126,12 +134,13 @@ custom-ha-dash/
 │       ├── storage/        # Atomický ConfigStore pro floorplan.json
 │       └── scripts/        # CLI generátor hashe hesla (hash-password.ts)
 ├── web/                    # React 19 + Vite 6 + Tailwind CSS v4 (@home-dashboard/web)
-│   ├── public/             # Průhledné 3D rendery bytu (floorplan-day.webp, floorplan-night.webp)
+│   ├── public/             # 3D rendery (floorplan-day.webp, floorplan-night.webp) + bulb-orange.jpg
 │   └── src/
-│       ├── styles/         # Spatial Glass & Cockpit HUD tokeny (index.css)
+│       ├── styles/         # GlassHome Dark-Orange Bento tokeny (index.css)
 │       ├── api/            # REST klient + real-time useHomeSocket hook (WS-first transport)
 │       ├── store/          # DashboardProvider (optimistické aktualizace + živý stav)
-│       └── components/     # auth/, layout/, floorplan/, widgets/
+│       └── components/     # auth/, bento/, layout/, floorplan/, widgets/
+├── docs/screenshots/       # Aktuální screenshoty GlassHome Dark-Orange rozhraní
 ├── scripts/                # Verifikační skript pro 3D floorplan assety
 ├── Dockerfile              # Optimalizovaný multi-stage node:22-alpine (ARM64 & AMD64)
 ├── docker-compose.yml      # Připraveno pro CasaOS / Raspberry Pi NAS
@@ -142,7 +151,7 @@ custom-ha-dash/
 
 ## Lokální vývoj (včetně Demo režimu)
 
-Projekt obsahuje realistický **Demo režim** (6 místností, 44 entit, RGB/Kelvin světla, scény, spotřeba se sparkline a simulace živých wattmetrů), takže si celý kokpit vyzkoušíš i bez Home Assistanta.
+Projekt obsahuje realistický **Demo režim** (6 místností, 44 entit, RGB/Kelvin světla, scény, spotřeba se sparkline a simulace živých wattmetrů), takže si celý dashboard vyzkoušíš i bez Home Assistanta.
 
 ```bash
 # 1. Instalace závislostí (npm workspaces)
