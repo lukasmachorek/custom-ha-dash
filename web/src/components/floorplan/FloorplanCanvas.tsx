@@ -28,6 +28,8 @@ export interface FloorplanCanvasProps {
   hasFloatingSidebar?: boolean;
   /** Hides desktop mouse hints and uses full-screen stage centering */
   kioskMode?: boolean;
+  /** Compact transparent mode for embedding inside the GlassHome Hero Bento card */
+  embedded?: boolean;
 }
 
 interface RoomLabelSpec {
@@ -53,6 +55,7 @@ function clamp(value: number, min: number, max: number): number {
 export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
   hasFloatingSidebar = false,
   kioskMode = false,
+  embedded = false,
 }) => {
   const {
     entities,
@@ -144,10 +147,18 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
 
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
-      const padX = rect.width < 640 ? 20 : 48;
-      const padY = rect.width < 640 ? 28 : kioskMode ? 96 : 44;
-      const availW = Math.max(240, rect.width - padX);
-      const availH = Math.max(240, rect.height - padY);
+      const padX = embedded ? (rect.width < 480 ? 12 : 20) : rect.width < 640 ? 20 : 48;
+      const padY = embedded
+        ? rect.height < 360
+          ? 8
+          : 14
+        : rect.width < 640
+          ? 28
+          : kioskMode
+            ? 96
+            : 44;
+      const availW = Math.max(220, rect.width - padX);
+      const availH = Math.max(220, rect.height - padY);
 
       let width = availW;
       let height = width / FLOORPLAN_ASPECT;
@@ -166,7 +177,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasFloatingSidebar, kioskMode]);
+  }, [embedded, hasFloatingSidebar, kioskMode]);
 
   const clampPan = useCallback(
     (nextX: number, nextY: number, targetScale: number) => {
@@ -326,63 +337,73 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
         }
       }}
       className={clsx(
-        'relative flex h-full min-h-[430px] w-full flex-1 overflow-hidden bg-[#05080f] select-none',
+        'relative flex h-full w-full flex-1 overflow-hidden select-none',
+        embedded ? 'min-h-[300px] bg-transparent' : 'min-h-[430px] bg-[#0b0b0d]',
         (scale > 1 || Boolean(draggingPinId)) && 'touch-none',
         scale > 1 && !draggingPinId && (isPanning ? 'cursor-grabbing' : 'cursor-grab'),
       )}
     >
-      {/* Technical Blueprint Dot-Grid Background fading smoothly to #05080f */}
-      <div
-        aria-hidden="true"
-        className="cockpit-grid-bg pointer-events-none absolute inset-0"
-      />
+      {/* Technical Blueprint Dot-Grid Background (full-screen map / edit / kiosk only) */}
+      {!embedded && (
+        <div
+          aria-hidden="true"
+          className="cockpit-grid-bg pointer-events-none absolute inset-0"
+        />
+      )}
 
       {/* Dynamic Reactive Ambient Light Bleed behind the apartment */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 transition-all duration-1000 ease-out"
         style={{
-          background: `radial-gradient(ellipse 52% 56% at ${
-            hasFloatingSidebar ? '36% 52%' : '50% 50%'
-          }, rgba(${ambientBleed.rgb}, ${ambientBleed.opacity.toFixed(3)}) 0%, rgba(15, 23, 42, 0.22) 52%, transparent 78%)`,
+          background: embedded
+            ? `radial-gradient(ellipse 60% 60% at 50% 50%, rgba(${ambientBleed.rgb}, ${(ambientBleed.opacity * 0.85).toFixed(3)}) 0%, transparent 72%)`
+            : `radial-gradient(ellipse 52% 56% at ${
+                hasFloatingSidebar ? '36% 52%' : '50% 50%'
+              }, rgba(${ambientBleed.rgb}, ${ambientBleed.opacity.toFixed(3)}) 0%, rgba(18, 18, 22, 0.22) 52%, transparent 78%)`,
         }}
       />
 
-      {/* Open Cockpit Stage Area (respects floating TopBar + Right Sidebar on lg+) */}
+      {/* Open Cockpit Stage Area */}
       <div
         ref={stageAreaRef}
         className={clsx(
           'relative flex h-full w-full items-center justify-center',
-          hasFloatingSidebar && 'lg:pt-[80px] lg:pr-[396px] xl:pt-[86px] xl:pr-[424px]',
+          !embedded && hasFloatingSidebar && 'lg:pt-[80px] lg:pr-[396px] xl:pt-[86px] xl:pr-[424px]',
         )}
       >
-        {/* Ultra-thin HUD Corner L-Brackets framing the 3D viewport */}
-        <div
-          aria-hidden="true"
-          className={clsx(
-            'pointer-events-none absolute inset-3 sm:inset-5',
-            hasFloatingSidebar && 'lg:left-5 lg:top-[84px] lg:bottom-5 lg:right-[408px] xl:top-[88px] xl:right-[436px]',
-          )}
-        >
-          <span className="absolute left-0 top-0 h-5 w-5 border-l border-t border-white/[0.11]" />
-          <span className="absolute right-0 top-0 h-5 w-5 border-r border-t border-white/[0.11]" />
-          <span className="absolute bottom-0 left-0 h-5 w-5 border-b border-l border-white/[0.11]" />
-          <span className="absolute bottom-0 right-0 h-5 w-5 border-b border-r border-white/[0.11]" />
-        </div>
+        {/* Ultra-thin HUD Corner L-Brackets framing the full-screen 3D viewport */}
+        {!embedded && (
+          <div
+            aria-hidden="true"
+            className={clsx(
+              'pointer-events-none absolute inset-3 sm:inset-5',
+              hasFloatingSidebar && 'lg:left-5 lg:top-[84px] lg:bottom-5 lg:right-[408px] xl:top-[88px] xl:right-[436px]',
+            )}
+          >
+            <span className="absolute left-0 top-0 h-5 w-5 border-l border-t border-white/[0.11]" />
+            <span className="absolute right-0 top-0 h-5 w-5 border-r border-t border-white/[0.11]" />
+            <span className="absolute bottom-0 left-0 h-5 w-5 border-b border-l border-white/[0.11]" />
+            <span className="absolute bottom-0 right-0 h-5 w-5 border-b border-r border-white/[0.11]" />
+          </div>
+        )}
 
         {/* Top-center Edit Mode Banner */}
         {editMode && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="glass-popover animate-spatial-in absolute left-1/2 top-4 z-30 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-2xl border-sky-400/35 px-3.5 py-2 shadow-2xl lg:top-[92px]"
+            className={clsx(
+              'glass-popover animate-spatial-in absolute left-1/2 top-4 z-30 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-2xl border-[#ff6b1a]/40 px-3.5 py-2 shadow-2xl',
+              hasFloatingSidebar && 'lg:top-[92px]',
+            )}
           >
-            <div className="flex items-center gap-2 text-xs font-medium text-sky-100">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-sky-500/20 text-sky-300">
+            <div className="flex items-center gap-2 text-xs font-medium text-amber-100">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#ff6b1a]/20 text-[#ff8a47]">
                 <Move className="h-3.5 w-3.5" />
               </span>
               <span>
                 {draggingPin ? (
-                  <span className="telemetry-num text-sky-200">
+                  <span className="telemetry-num text-amber-200">
                     Pozice: X {draggingPin.xPercent.toFixed(1)}% · Y {draggingPin.yPercent.toFixed(1)}%
                   </span>
                 ) : (
@@ -523,23 +544,28 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
           </div>
         )}
 
-        {/* Mouse interaction hint – hidden in Edit Mode & Kiosk Mode */}
-        {!editMode && !kioskMode && activeConfig.pins.length > 0 && (
+        {/* Mouse interaction hint – hidden in Embedded, Edit & Kiosk Mode */}
+        {!embedded && !editMode && !kioskMode && activeConfig.pins.length > 0 && (
           <div
             className={clsx(
-              'pointer-events-none absolute bottom-5 hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#070b14]/70 px-3 py-1 text-[11px] text-slate-400 backdrop-blur-md md:flex',
+              'pointer-events-none absolute bottom-5 hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#121215]/80 px-3 py-1 text-[11px] text-zinc-400 backdrop-blur-md md:flex',
               hasFloatingSidebar ? 'lg:right-[416px] xl:right-[444px] right-5' : 'right-5',
             )}
           >
-            <SlidersHorizontal className="h-3 w-3 text-slate-500" />
+            <SlidersHorizontal className="h-3 w-3 text-zinc-500" />
             <span>Klik: přepnout • Podrž / pravý klik: detail</span>
           </div>
         )}
 
-        {/* Floating Zoom & Pan HUD Capsule (bottom-left) */}
+        {/* Floating Zoom & Pan HUD Capsule */}
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="glass-panel absolute bottom-4 left-4 z-20 flex items-center gap-0.5 rounded-xl p-1 lg:bottom-5 lg:left-5"
+          className={clsx(
+            'glass-panel absolute z-20 flex items-center gap-0.5 rounded-xl p-1 transition-opacity',
+            embedded
+              ? 'bottom-2 left-4 scale-90 origin-bottom-left opacity-65 hover:opacity-100'
+              : 'bottom-4 left-4 lg:bottom-5 lg:left-5',
+          )}
         >
           <button
             type="button"
@@ -547,7 +573,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             disabled={scale <= MIN_ZOOM}
             aria-label="Oddálit mapu"
             title="Oddálit"
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-35 cursor-pointer"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-35 cursor-pointer"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
@@ -556,7 +582,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             type="button"
             onClick={resetView}
             title="Obnovit výchozí přiblížení"
-            className="telemetry-num min-w-[46px] rounded-lg px-1.5 py-1 text-center text-[11px] font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+            className="telemetry-num min-w-[44px] rounded-lg px-1.5 py-1 text-center text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
           >
             {Math.round(scale * 100)}%
           </button>
@@ -567,7 +593,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             disabled={scale >= MAX_ZOOM}
             aria-label="Přiblížit mapu"
             title="Přiblížit"
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-35 cursor-pointer"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-35 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -578,7 +604,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
               onClick={resetView}
               aria-label="Resetovat pohled mapy"
               title="Resetovat pohled"
-              className="ml-0.5 flex h-7 w-7 items-center justify-center rounded-lg border-l border-white/12 pl-1 text-sky-300 transition-colors hover:bg-white/10 hover:text-sky-200 cursor-pointer"
+              className="ml-0.5 flex h-7 w-7 items-center justify-center rounded-lg border-l border-white/12 pl-1 text-[#ff8a47] transition-colors hover:bg-white/10 hover:text-[#ffab76] cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
