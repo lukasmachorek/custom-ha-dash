@@ -10,7 +10,14 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useDashboard } from '../../store/useDashboard';
-import { LightGlowLayer, getLightRgbColor } from './LightGlowLayer';
+import {
+  AUTO_ROOMS_CLIP,
+  BATCAVE_CLIP,
+  LightGlowLayer,
+  OBYVAK_CLIP,
+  analyzeRoomLighting,
+  getLightRgbColor,
+} from './LightGlowLayer';
 import { DevicePin } from './DevicePin';
 import { DevicePopover } from './DevicePopover';
 
@@ -67,6 +74,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     resolvedTheme,
     selectedPinId,
     setSelectedPinId,
+    callService,
     toggleEntity,
     updateDraftConfig,
     saveDraftConfig,
@@ -314,11 +322,23 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     [activeConfig.pins, activePopover],
   );
   const popoverEntity = popoverPin ? entities[popoverPin.entityId] : undefined;
+  const popoverBacklightEntity = popoverPin?.backlightEntityId
+    ? entities[popoverPin.backlightEntityId]
+    : undefined;
   const popoverPowerEntity = popoverPin?.powerSensorEntityId
     ? entities[popoverPin.powerSensorEntityId]
     : undefined;
 
-  const pinSizePx = Math.round(clamp((stageSize?.width ?? 600) * 0.052, 24, 38));
+  const roomLighting = useMemo(
+    () => analyzeRoomLighting(activeConfig.pins, entities),
+    [activeConfig.pins, entities],
+  );
+
+  const basePinSizePx = clamp((stageSize?.width ?? 600) * 0.052, 24, 38);
+  const pinSizeScale = activeConfig.pinSizeScale ?? 1;
+  const labelSizeScale = activeConfig.labelSizeScale ?? 1;
+  const baseRoomLabelPx = (stageSize?.width ?? 600) < 460 ? 7.5 : 9.5;
+  const roomLabelFontPx = Math.round(clamp(baseRoomLabelPx * labelSizeScale, 6, 18) * 10) / 10;
 
   return (
     <div
@@ -458,20 +478,72 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
                 : { width: 'min(92vw, 680px)', aspectRatio: `${FLOORPLAN_WIDTH} / ${FLOORPLAN_HEIGHT}` }
             }
           >
-            {/* Base 3D Floorplan Images with smooth Day/Night crossfade */}
-            <img
-              src="/floorplan-day.webp"
-              alt="3D půdorys bytu – denní pohled"
-              draggable={false}
-              className="floorplan-shadow pointer-events-none absolute inset-0 h-full w-full select-none object-fill"
-            />
+            {/* Base dark 3D Floorplan render */}
             <img
               src="/floorplan-night.webp"
               alt="3D půdorys bytu – noční pohled"
               draggable={false}
+              className="floorplan-shadow pointer-events-none absolute inset-0 h-full w-full select-none object-fill opacity-100"
+            />
+
+            {/* Selective Day Render Layer 1: Ostatní místnosti na automat (Chodba, Koupelna, Kuchyň, Ložnice) */}
+            <img
+              src="/floorplan-day.webp"
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              style={{ clipPath: AUTO_ROOMS_CLIP }}
               className={clsx(
-                'floorplan-shadow pointer-events-none absolute inset-0 h-full w-full select-none object-fill transition-opacity duration-700 ease-in-out',
-                isNight ? 'opacity-100' : 'opacity-0',
+                'pointer-events-none absolute inset-0 h-full w-full select-none object-fill transition-opacity duration-700 ease-in-out',
+                !isNight ? 'opacity-100' : 'opacity-0',
+              )}
+            />
+
+            {/* Selective Day Render Layer 2: Batcave (rozsvítí se jen při hlavním světle nebo lampě) */}
+            <img
+              src="/floorplan-day.webp"
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              style={{ clipPath: BATCAVE_CLIP }}
+              className={clsx(
+                'pointer-events-none absolute inset-0 h-full w-full select-none object-fill transition-opacity duration-700 ease-in-out',
+                roomLighting.batcave.normalOn ? 'opacity-100' : 'opacity-0',
+              )}
+            />
+            <div
+              aria-hidden="true"
+              style={{ clipPath: BATCAVE_CLIP }}
+              className={clsx(
+                'pointer-events-none absolute inset-0 bg-[#04060c]/28 transition-opacity duration-700 ease-in-out',
+                !roomLighting.batcave.normalOn && !roomLighting.batcave.backlightOn
+                  ? 'opacity-100'
+                  : 'opacity-0',
+              )}
+            />
+
+            {/* Selective Day Render Layer 3: Obývák (rozsvítí se při normálním/stropním světle) */}
+            <img
+              src="/floorplan-day.webp"
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              style={{ clipPath: OBYVAK_CLIP }}
+              className={clsx(
+                'pointer-events-none absolute inset-0 h-full w-full select-none object-fill transition-opacity duration-700 ease-in-out',
+                roomLighting.obyvak.normalLightOn ? 'opacity-100' : 'opacity-0',
+              )}
+            />
+            <div
+              aria-hidden="true"
+              style={{ clipPath: OBYVAK_CLIP }}
+              className={clsx(
+                'pointer-events-none absolute inset-0 bg-[#04060c]/25 transition-opacity duration-700 ease-in-out',
+                !roomLighting.obyvak.normalLightOn &&
+                  !roomLighting.obyvak.tvOn &&
+                  !roomLighting.obyvak.kallaxOn
+                  ? 'opacity-100'
+                  : 'opacity-0',
               )}
             />
 
@@ -481,12 +553,14 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
                 {ROOM_LABELS.map((room) => (
                   <div
                     key={room.id}
-                    style={{ left: `${room.xPercent}%`, top: `${room.yPercent}%` }}
+                    style={{
+                      left: `${room.xPercent}%`,
+                      top: `${room.yPercent}%`,
+                      fontSize: `${roomLabelFontPx}px`,
+                    }}
                     className={clsx(
                       'absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/12 bg-[#050912]/72 font-medium uppercase tracking-[0.18em] text-slate-200/85 shadow-[0_4px_12px_rgba(0,0,0,0.55)] backdrop-blur-md',
-                      (stageSize?.width ?? 600) < 460
-                        ? 'px-1.5 py-[1px] text-[7.5px]'
-                        : 'px-2.5 py-[2px] text-[9.5px]',
+                      (stageSize?.width ?? 600) < 460 ? 'px-1.5 py-[1px]' : 'px-2.5 py-[2px]',
                     )}
                   >
                     {room.name}
@@ -495,7 +569,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
               </div>
             )}
 
-            {/* Dynamic screen-blended radial light glow layer */}
+            {/* Dynamic screen-blended radial + directional light glow layer */}
             <LightGlowLayer
               pins={activeConfig.pins}
               entities={entities}
@@ -505,27 +579,78 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             {/* Interactive spatial device pins */}
             {activeConfig.pins.map((pin) => {
               const entity = entities[pin.entityId];
+              const backlightEntity = pin.backlightEntityId
+                ? entities[pin.backlightEntityId]
+                : undefined;
               const powerEntity = pin.powerSensorEntityId
                 ? entities[pin.powerSensorEntityId]
                 : undefined;
+              const pinSizePx = Math.round(
+                clamp(basePinSizePx * pinSizeScale * (pin.pinScale ?? 1), 18, 64),
+              );
 
               return (
                 <DevicePin
                   key={pin.id}
                   pin={pin}
                   entity={entity}
+                  backlightEntity={backlightEntity}
                   powerEntity={powerEntity}
                   showPowerBadge={activeConfig.showPowerBadges}
                   pinSizePx={pinSizePx}
+                  labelSizeScale={labelSizeScale}
                   editMode={editMode}
                   isSelected={editMode && selectedPinId === pin.id}
                   onToggle={() => {
-                    if (entity) {
+                    if (backlightEntity) {
+                      const mainOn = entity?.state === 'on';
+                      const backOn = backlightEntity.state === 'on';
+                      if (mainOn || backOn) {
+                        if (mainOn && entity) {
+                          void callService(
+                            {
+                              domain: 'light',
+                              service: 'turn_off',
+                              target: { entity_id: entity.entity_id },
+                            },
+                            { state: 'off' },
+                          );
+                        }
+                        if (backOn) {
+                          void callService(
+                            {
+                              domain: 'light',
+                              service: 'turn_off',
+                              target: { entity_id: backlightEntity.entity_id },
+                            },
+                            { state: 'off' },
+                          );
+                        }
+                      } else if (entity) {
+                        void callService(
+                          {
+                            domain: 'light',
+                            service: 'turn_on',
+                            target: { entity_id: entity.entity_id },
+                          },
+                          { state: 'on' },
+                        );
+                      } else {
+                        void callService(
+                          {
+                            domain: 'light',
+                            service: 'turn_on',
+                            target: { entity_id: backlightEntity.entity_id },
+                          },
+                          { state: 'on' },
+                        );
+                      }
+                    } else if (entity) {
                       void toggleEntity(entity.entity_id);
                     }
                   }}
                   onOpenDetail={(rect) => {
-                    if (entity) {
+                    if (entity || backlightEntity) {
                       setActivePopover({ pinId: pin.id, rect: rect ?? null });
                     }
                   }}
@@ -613,10 +738,11 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
       </div>
 
       {/* Non-blocking Spatial Device Popover */}
-      {!editMode && popoverPin && popoverEntity && (
+      {!editMode && popoverPin && (popoverEntity || popoverBacklightEntity) && (
         <DevicePopover
           pin={popoverPin}
-          entity={popoverEntity}
+          entity={(popoverEntity ?? popoverBacklightEntity)!}
+          backlightEntity={popoverEntity ? popoverBacklightEntity : undefined}
           powerEntity={popoverPowerEntity}
           anchorRect={activePopover?.rect ?? null}
           avoidRightSidebar={hasFloatingSidebar}

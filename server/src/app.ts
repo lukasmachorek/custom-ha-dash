@@ -20,6 +20,7 @@ import { LiveHaBridge } from './ha/bridge.js';
 import { MockHaBridge } from './ha/mock-bridge.js';
 import { registerHaRoutes, serviceCallSchema } from './ha/routes.js';
 import type { HaBridge } from './ha/types.js';
+import { registerKlipperRoutes } from './klipper/routes.js';
 import { ConfigStore, dashboardConfigSchema } from './storage/config-store.js';
 
 export interface CreateAppOptions {
@@ -173,6 +174,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<AppCont
     broadcastConfigUpdated: (savedConfig) => {
       broadcastWs({ type: 'config_updated', payload: savedConfig });
     },
+  });
+
+  // Authenticated Klipper / 3D printer REST routes
+  await registerKlipperRoutes(app, {
+    bridge,
+    configStore,
+    config,
+    requireAuth,
   });
 
   // Authenticated real-time WebSocket gateway

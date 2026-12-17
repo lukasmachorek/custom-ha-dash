@@ -1,6 +1,7 @@
 import React from 'react';
 import clsx from 'clsx';
 import {
+  Activity,
   Armchair,
   Heart,
   Home,
@@ -8,7 +9,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 
-export type DashboardTab = 'home' | 'rooms' | 'energy' | 'map' | 'settings';
+export type DashboardTab = 'home' | 'rooms' | 'energy' | 'activity' | 'map' | 'settings';
 
 export interface BottomDockProps {
   activeTab: DashboardTab;
@@ -23,6 +24,7 @@ const DOCK_ITEMS: Array<{
   { id: 'home', label: 'Domov', icon: Home },
   { id: 'rooms', label: 'Místnosti & Scény', icon: Armchair },
   { id: 'energy', label: 'Energie & Telemetrie', icon: LayoutGrid },
+  { id: 'activity', label: 'Aktivita', icon: Activity },
   { id: 'map', label: '3D Mapa & Kiosk', icon: Heart },
   { id: 'settings', label: 'Nastavení & Discovery', icon: SlidersHorizontal },
 ];

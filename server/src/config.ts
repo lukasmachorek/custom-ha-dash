@@ -35,6 +35,14 @@ const envSchema = z.object({
     .default('http://10.0.1.96:8123')
     .transform((u) => u.replace(/\/+$/, '')),
   HA_TOKEN: z.string().optional().default(''),
+  KLIPPER_URL: z
+    .string()
+    .optional()
+    .default('http://10.0.1.102')
+    .transform((val) => {
+      if (val === undefined || val === '') return val === '' ? '' : 'http://10.0.1.102';
+      return val.trim().replace(/\/+$/, '');
+    }),
   DEMO_MODE: z.string().optional(),
   JWT_SECRET: z.string().optional().default(''),
   JWT_EXPIRES_IN: z.string().default('30d'),
@@ -53,6 +61,7 @@ export interface AppConfig {
   host: string;
   haUrl: string;
   haToken: string;
+  klipperUrl: string;
   demoMode: boolean;
   jwtSecret: string;
   jwtExpiresIn: string;
@@ -100,6 +109,7 @@ export function loadConfig(envOverrides?: Record<string, string | undefined>): A
     host: parsed.HOST,
     haUrl: parsed.HA_URL,
     haToken,
+    klipperUrl: parsed.KLIPPER_URL,
     demoMode,
     jwtSecret,
     jwtExpiresIn: parsed.JWT_EXPIRES_IN,

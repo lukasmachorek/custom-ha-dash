@@ -81,6 +81,7 @@ export class MockHaBridge implements HaBridge {
   private readonly devices: HaDevice[];
   private readonly entities = new Map<string, HaEntityState>();
   private readonly lastLightBrightness = new Map<string, number>();
+  private readonly lastFanPercentage = new Map<string, number>();
 
   private status: HaStatusPayload;
   private jitterTimer: ReturnType<typeof setInterval> | null = null;
@@ -275,6 +276,9 @@ export class MockHaBridge implements HaBridge {
         break;
       case 'media_player':
         this.handleMediaPlayerService(service, targetIds, data);
+        break;
+      case 'fan':
+        this.handleFanService(service, targetIds, data);
         break;
       default:
         // Generic toggle/turn_on/turn_off fallback for any other controllable mock entity
@@ -634,6 +638,84 @@ export class MockHaBridge implements HaBridge {
     }
   }
 
+  private handleFanService(
+    service: string,
+    entityIds: string[],
+    data: Record<string, unknown>,
+  ): void {
+    const presetPercentages: Record<string, number> = {
+      Auto: 66,
+      Noc: 25,
+      Nízký: 33,
+      Střední: 66,
+      Turbo: 100,
+    };
+
+    for (const entityId of entityIds) {
+      const entity = this.entities.get(entityId);
+      if (!entity || entity.domain !== 'fan') continue;
+
+      const attrs: HaEntityAttributes = { ...entity.attributes };
+      let nextState = entity.state;
+
+      if (service === 'turn_off') {
+        if (typeof attrs.percentage === 'number' && attrs.percentage > 0) {
+          this.lastFanPercentage.set(entityId, attrs.percentage);
+        }
+        nextState = 'off';
+        attrs.percentage = 0;
+      } else if (service === 'turn_on' || (service === 'toggle' && entity.state === 'off')) {
+        nextState = 'on';
+        if (typeof data.percentage === 'number' && Number.isFinite(data.percentage)) {
+          const pct = Math.round(clamp(data.percentage, 0, 100));
+          attrs.percentage = pct;
+          if (pct > 0) this.lastFanPercentage.set(entityId, pct);
+          else nextState = 'off';
+        } else if (typeof data.preset_mode === 'string') {
+          attrs.preset_mode = data.preset_mode;
+          const presetPct = presetPercentages[data.preset_mode];
+          if (presetPct !== undefined) {
+            attrs.percentage = presetPct;
+            this.lastFanPercentage.set(entityId, presetPct);
+          }
+        } else if (typeof attrs.percentage !== 'number' || attrs.percentage <= 0) {
+          attrs.percentage = this.lastFanPercentage.get(entityId) ?? 66;
+        }
+      } else if (service === 'toggle' && entity.state === 'on') {
+        if (typeof attrs.percentage === 'number' && attrs.percentage > 0) {
+          this.lastFanPercentage.set(entityId, attrs.percentage);
+        }
+        nextState = 'off';
+        attrs.percentage = 0;
+      } else if (
+        service === 'set_percentage' &&
+        typeof data.percentage === 'number' &&
+        Number.isFinite(data.percentage)
+      ) {
+        const pct = Math.round(clamp(data.percentage, 0, 100));
+        attrs.percentage = pct;
+        if (pct <= 0) {
+          nextState = 'off';
+        } else {
+          nextState = 'on';
+          this.lastFanPercentage.set(entityId, pct);
+        }
+      } else if (service === 'set_preset_mode' && typeof data.preset_mode === 'string') {
+        attrs.preset_mode = data.preset_mode;
+        nextState = 'on';
+        const presetPct = presetPercentages[data.preset_mode];
+        if (presetPct !== undefined) {
+          attrs.percentage = presetPct;
+          this.lastFanPercentage.set(entityId, presetPct);
+        } else if (typeof attrs.percentage !== 'number' || attrs.percentage <= 0) {
+          attrs.percentage = this.lastFanPercentage.get(entityId) ?? 66;
+        }
+      }
+
+      this.updateEntity(entityId, { state: nextState, attributes: attrs });
+    }
+  }
+
   private applyTelemetryJitter(): void {
     // Subtle realistic jitter on active power sensors and NAS telemetry
     for (const [switchId, mapping] of Object.entries(SWITCH_POWER_MAP)) {
@@ -713,16 +795,18 @@ export class MockHaBridge implements HaBridge {
     if (domain === 'light' && typeof attributes.brightness === 'number' && attributes.brightness > 0) {
       this.lastLightBrightness.set(entityId, attributes.brightness);
     }
+    if (domain === 'fan' && typeof attributes.percentage === 'number' && attributes.percentage > 0) {
+      this.lastFanPercentage.set(entityId, attributes.percentage);
+    }
   }
 
   private seedEntities(now: string): void {
     // ── Lights ──
     this.addEntity(
       'light.obyvak_strop',
-      'on',
+      'off',
       {
         friendly_name: 'Strop obývák',
-        brightness: 190,
         color_temp_kelvin: 2900,
         rgb_color: kelvinToRgb(2900),
         min_color_temp_kelvin: 2200,
@@ -737,10 +821,9 @@ export class MockHaBridge implements HaBridge {
 
     this.addEntity(
       'light.jidelni_stul',
-      'on',
+      'off',
       {
         friendly_name: 'Jídelní stůl',
-        brightness: 165,
         color_temp_kelvin: 2700,
         rgb_color: kelvinToRgb(2700),
         min_color_temp_kelvin: 2200,
@@ -772,10 +855,45 @@ export class MockHaBridge implements HaBridge {
     );
 
     this.addEntity(
+      'light.obyvak_kallax',
+      'on',
+      {
+        friendly_name: 'Světlo Kallax',
+        brightness: 210,
+        rgb_color: [168, 85, 247],
+        min_color_temp_kelvin: 2200,
+        max_color_temp_kelvin: 6500,
+        color_mode: 'rgb',
+        supported_color_modes: ['rgb', 'color_temp'],
+      },
+      'obyvak',
+      'dev_obyvak_hue',
+      now,
+    );
+
+    this.addEntity(
+      'light.batcave_hlavni',
+      'off',
+      {
+        friendly_name: 'Batcave hlavní světlo',
+        brightness: 220,
+        color_temp_kelvin: 3200,
+        rgb_color: kelvinToRgb(3200),
+        min_color_temp_kelvin: 2200,
+        max_color_temp_kelvin: 6500,
+        color_mode: 'color_temp',
+        supported_color_modes: ['color_temp'],
+      },
+      'batcave',
+      'dev_batcave_wled',
+      now,
+    );
+
+    this.addEntity(
       'light.batcave_led_pasek',
       'on',
       {
-        friendly_name: 'Batcave LED pásek',
+        friendly_name: 'Batcave Backlight',
         brightness: 230,
         rgb_color: [56, 189, 248],
         min_color_temp_kelvin: 2200,
@@ -790,10 +908,9 @@ export class MockHaBridge implements HaBridge {
 
     this.addEntity(
       'light.batcave_stojaci_lampa',
-      'on',
+      'off',
       {
         friendly_name: 'Stojací lampa Batcave',
-        brightness: 175,
         rgb_color: [245, 158, 11],
         color_temp_kelvin: 2500,
         min_color_temp_kelvin: 2200,
@@ -892,7 +1009,7 @@ export class MockHaBridge implements HaBridge {
     // ── Switches & Power Sensors ──
     this.addEntity(
       'switch.tiskarna_3d',
-      'off',
+      'on',
       { friendly_name: '3D tiskárna', device_class: 'outlet' },
       'obyvak',
       'dev_tiskarna_plug',
@@ -900,7 +1017,7 @@ export class MockHaBridge implements HaBridge {
     );
     this.addEntity(
       'sensor.tiskarna_3d_power',
-      '2.4',
+      '168.0',
       {
         friendly_name: '3D tiskárna příkon',
         device_class: 'power',
@@ -909,6 +1026,99 @@ export class MockHaBridge implements HaBridge {
       },
       'obyvak',
       'dev_tiskarna_plug',
+      now,
+    );
+
+    // ── Klipper 3D Printer Sensors ──
+    this.addEntity(
+      'sensor.klipper_current_print_state',
+      'printing',
+      { friendly_name: 'Klipper stav tisku' },
+      'obyvak',
+      'dev_tiskarna_plug',
+      now,
+    );
+    this.addEntity(
+      'sensor.klipper_print_progress',
+      '64',
+      {
+        friendly_name: 'Klipper postup tisku',
+        unit_of_measurement: '%',
+        state_class: 'measurement',
+      },
+      'obyvak',
+      'dev_tiskarna_plug',
+      now,
+    );
+    this.addEntity(
+      'sensor.klipper_extruder_temperature',
+      '215.4',
+      {
+        friendly_name: 'Tryska teplota',
+        device_class: 'temperature',
+        unit_of_measurement: '°C',
+        state_class: 'measurement',
+      },
+      'obyvak',
+      'dev_tiskarna_plug',
+      now,
+    );
+    this.addEntity(
+      'sensor.klipper_extruder_target',
+      '215.0',
+      {
+        friendly_name: 'Tryska cíl',
+        unit_of_measurement: '°C',
+      },
+      'obyvak',
+      'dev_tiskarna_plug',
+      now,
+    );
+    this.addEntity(
+      'sensor.klipper_bed_temperature',
+      '60.1',
+      {
+        friendly_name: 'Podložka teplota',
+        device_class: 'temperature',
+        unit_of_measurement: '°C',
+        state_class: 'measurement',
+      },
+      'obyvak',
+      'dev_tiskarna_plug',
+      now,
+    );
+    this.addEntity(
+      'sensor.klipper_bed_target',
+      '60.0',
+      {
+        friendly_name: 'Podložka cíl',
+        unit_of_measurement: '°C',
+      },
+      'obyvak',
+      'dev_tiskarna_plug',
+      now,
+    );
+    this.addEntity(
+      'sensor.klipper_filename',
+      'batcave_cable_mount_v3.gcode',
+      { friendly_name: 'Tisknutý soubor' },
+      'obyvak',
+      'dev_tiskarna_plug',
+      now,
+    );
+
+    // ── Fans / Air Purifier ──
+    this.addEntity(
+      'fan.cisticka_vzduchu',
+      'on',
+      {
+        friendly_name: 'Čistička Core 200S',
+        percentage: 66,
+        preset_mode: 'Auto',
+        preset_modes: ['Auto', 'Noc', 'Nízký', 'Střední', 'Turbo'],
+      },
+      'obyvak',
+      null,
       now,
     );
 

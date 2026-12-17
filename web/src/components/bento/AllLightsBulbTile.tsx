@@ -1,11 +1,12 @@
 import React, { useMemo } from 'react';
 import clsx from 'clsx';
-import { Palette, Power, SlidersHorizontal, Sun, Wand2 } from 'lucide-react';
+import { Maximize2, Palette, Power, SlidersHorizontal, Sun, Wand2 } from 'lucide-react';
 import { useDashboard } from '../../store/useDashboard';
 
 export interface AllLightsBulbTileProps {
   onOpenRooms: () => void;
   onOpenCommandPalette: () => void;
+  onExpand?: () => void;
 }
 
 /**
@@ -15,6 +16,7 @@ export interface AllLightsBulbTileProps {
 export const AllLightsBulbTile: React.FC<AllLightsBulbTileProps> = ({
   onOpenRooms,
   onOpenCommandPalette,
+  onExpand,
 }) => {
   const { entityList, entities, resolvedTheme, setThemeMode, callService, showToast } =
     useDashboard();
@@ -29,6 +31,7 @@ export const AllLightsBulbTile: React.FC<AllLightsBulbTileProps> = ({
   }, [entityList]);
 
   const anyOn = activeLights.length > 0;
+  const openLightsModal = onExpand ?? onOpenRooms;
 
   const handleToggleAll = () => {
     if (anyOn) {
@@ -108,37 +111,54 @@ export const AllLightsBulbTile: React.FC<AllLightsBulbTileProps> = ({
         />
       )}
 
-      {/* Header: Title + Power Button */}
+      {/* Header: Clickable Title + Maximize2 + Power Button */}
       <div className="relative z-10 flex items-start justify-between gap-2">
-        <div>
+        <button
+          type="button"
+          onClick={openLightsModal}
+          className="min-w-0 text-left transition-opacity hover:opacity-85 cursor-pointer"
+          title="Otevřít správu všech světel"
+        >
           <div className="text-[11px] font-medium text-zinc-400">
             Světla · <span className="telemetry-num">{activeLights.length}/{lights.length}</span>
           </div>
           <h2 className="text-base font-bold tracking-tight text-zinc-50">Všechna světla</h2>
-        </div>
-
-        <button
-          type="button"
-          aria-label={anyOn ? 'Zhasnout všechna světla' : 'Rozsvítit všechna světla'}
-          onClick={handleToggleAll}
-          className={clsx(
-            'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border backdrop-blur-md transition-all cursor-pointer active:scale-95',
-            anyOn
-              ? 'orange-orb-active'
-              : 'border-white/15 bg-black/40 text-zinc-300 hover:border-white/30 hover:text-white',
-          )}
-        >
-          <Power className="h-4 w-4" />
         </button>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="Otevřít správu všech světel na celou obrazovku"
+            title="Detailní správa světel"
+            onClick={openLightsModal}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/40 text-zinc-300 backdrop-blur-md transition-all hover:border-white/30 hover:text-white cursor-pointer active:scale-95"
+          >
+            <Maximize2 className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            aria-label={anyOn ? 'Zhasnout všechna světla' : 'Rozsvítit všechna světla'}
+            onClick={handleToggleAll}
+            className={clsx(
+              'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border backdrop-blur-md transition-all cursor-pointer active:scale-95',
+              anyOn
+                ? 'orange-orb-active'
+                : 'border-white/15 bg-black/40 text-zinc-300 hover:border-white/30 hover:text-white',
+            )}
+          >
+            <Power className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
-      {/* Bottom 4 Minimalist Action Icons (exact GlassHome bottom icon bar) */}
+      {/* Bottom 4 Minimalist Action Icons */}
       <div className="relative z-10 flex items-center justify-around pt-2">
         <button
           type="button"
-          title="Všechna světla podle místností"
-          aria-label="Otevřít seznam světel"
-          onClick={onOpenRooms}
+          title="Otevřít správu všech světel"
+          aria-label="Otevřít správu všech světel"
+          onClick={openLightsModal}
           className="flex h-8 w-10 items-center justify-center rounded-xl text-zinc-300/85 transition-colors hover:bg-white/12 hover:text-white cursor-pointer"
         >
           <SlidersHorizontal className="h-4 w-4" />

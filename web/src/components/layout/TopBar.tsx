@@ -18,6 +18,7 @@ export interface TopBarProps {
   onOpenCommandPalette?: () => void;
   onEnterKiosk?: () => void;
   onLightsBadgeClick?: () => void;
+  onGoHome?: () => void;
 }
 
 const WEATHER_CZ: Record<string, string> = {
@@ -85,7 +86,7 @@ function formatCzechShortDate(date: Date): string {
   return `${dayNames[date.getDay()]}. ${date.getDate()}. ${monthNames[date.getMonth()]}.`;
 }
 
-export function TopBar({ onLightsBadgeClick }: TopBarProps = {}) {
+export function TopBar({ onLightsBadgeClick, onGoHome }: TopBarProps = {}) {
   const {
     demoMode,
     wsConnected,
@@ -151,12 +152,18 @@ export function TopBar({ onLightsBadgeClick }: TopBarProps = {}) {
     <header className="glass-panel rounded-[26px] px-4 py-2.5 sm:px-5 sm:py-3 flex items-center justify-between gap-3">
       {/* Left: Warm Orange Heart-Home Brand + subtle LIVE/DEMO dot */}
       <div className="flex items-center gap-3 min-w-0">
-        <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          id="btn-go-home"
+          onClick={onGoHome}
+          title="Přejít na hlavní stránku Domov"
+          className="flex items-center gap-2.5 rounded-full pr-2 py-0.5 text-left transition-all hover:opacity-90 active:scale-95 cursor-pointer"
+        >
           <Heart className="h-6 w-6 shrink-0 text-[#ff6b1a] drop-shadow-[0_0_12px_rgba(255,107,26,0.45)]" strokeWidth={2.1} />
           <span className="text-lg sm:text-xl font-bold tracking-tight text-zinc-50">
             Domov
           </span>
-        </div>
+        </button>
 
         <span
           id="ha-connection-status"

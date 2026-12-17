@@ -173,6 +173,13 @@ export const FloorplanEditor: React.FC = () => {
       .sort((a, b) => getEntityFriendlyName(a).localeCompare(getEntityFriendlyName(b), 'cs'));
   }, [entityList]);
 
+  // All light entities for 2-in-1 backlight linking
+  const lightEntities = useMemo(() => {
+    return entityList
+      .filter((entity) => entity.domain === 'light')
+      .sort((a, b) => getEntityFriendlyName(a).localeCompare(getEntityFriendlyName(b), 'cs'));
+  }, [entityList]);
+
   // Group filtered entities by HA Area + "Bez místnosti"
   const groupedEntities = useMemo(() => {
     const query = normalizeText(searchQuery.trim());
@@ -288,7 +295,8 @@ export const FloorplanEditor: React.FC = () => {
     showToast(`Přidáno na mapu: ${getEntityFriendlyName(entity)} – přetáhni pin`, 'success');
   };
 
-  const isSelectedLight = selectedEntity?.domain === 'light';
+  const isSelectedLight =
+    selectedEntity?.domain === 'light' || Boolean(selectedPin?.backlightEntityId);
   const isSelectedSwitch =
     selectedEntity?.domain === 'switch' ||
     selectedEntity?.domain === 'input_boolean' ||
@@ -341,7 +349,7 @@ export const FloorplanEditor: React.FC = () => {
           </div>
         </div>
 
-        {/* Map display toggles */}
+        {/* Map display toggles & global size sliders */}
         <div className="mt-3.5 grid grid-cols-1 gap-2 border-t border-slate-400/12 pt-3">
           <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-400/10 bg-slate-900/45 px-3 py-2 text-xs text-slate-300 transition-colors hover:border-slate-400/20">
             <span>Popisky místností</span>
@@ -398,6 +406,56 @@ export const FloorplanEditor: React.FC = () => {
               />
             </button>
           </label>
+
+          <div className="space-y-2 rounded-xl border border-slate-400/10 bg-slate-900/45 px-3 py-2.5">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-300">Velikost ikon na mapě</span>
+                <span className="font-mono text-sky-300 tabular-nums">
+                  {Math.round((activeConfig.pinSizeScale ?? 1) * 100)} %
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.6}
+                max={1.8}
+                step={0.05}
+                value={activeConfig.pinSizeScale ?? 1}
+                onChange={(e) =>
+                  updateDraftConfig((prev) => ({
+                    ...prev,
+                    pinSizeScale: Number(e.target.value),
+                  }))
+                }
+                aria-label="Velikost ikon na mapě"
+                className="w-full"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-300">Velikost popisků</span>
+                <span className="font-mono text-sky-300 tabular-nums">
+                  {Math.round((activeConfig.labelSizeScale ?? 1) * 100)} %
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.6}
+                max={1.8}
+                step={0.05}
+                value={activeConfig.labelSizeScale ?? 1}
+                onChange={(e) =>
+                  updateDraftConfig((prev) => ({
+                    ...prev,
+                    labelSizeScale: Number(e.target.value),
+                  }))
+                }
+                aria-label="Velikost popisků"
+                className="w-full"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -437,6 +495,28 @@ export const FloorplanEditor: React.FC = () => {
               X: <strong className="text-sky-300">{selectedPin.xPercent.toFixed(1)}%</strong> · Y:{' '}
               <strong className="text-sky-300">{selectedPin.yPercent.toFixed(1)}%</strong>
             </span>
+          </div>
+
+          {/* Individual pin scale */}
+          <div className="mt-3 space-y-1 rounded-xl border border-slate-400/12 bg-slate-950/45 px-3 py-2">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-slate-300">Velikost tohoto pinu</span>
+              <span className="font-mono text-sky-300 tabular-nums">
+                {Math.round((selectedPin.pinScale ?? 1) * 100)} %
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.5}
+              max={2.0}
+              step={0.05}
+              value={selectedPin.pinScale ?? 1}
+              onChange={(e) =>
+                updateSelectedPin({ pinScale: Number(e.target.value) })
+              }
+              aria-label="Velikost tohoto pinu"
+              className="w-full"
+            />
           </div>
 
           {/* Custom label */}
@@ -498,12 +578,12 @@ export const FloorplanEditor: React.FC = () => {
             </div>
           </div>
 
-          {/* Light glow settings */}
+          {/* Light glow & 2-in-1 / role settings */}
           {isSelectedLight && (
             <div className="mt-3.5 space-y-3 rounded-xl border border-amber-400/15 bg-amber-500/5 p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-200">
                 <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                <span>Světelná záře (Glow)</span>
+                <span>Světelná záře (Glow) &amp; Role</span>
               </div>
 
               <div className="space-y-1">
@@ -515,8 +595,8 @@ export const FloorplanEditor: React.FC = () => {
                 </div>
                 <input
                   type="range"
-                  min={8}
-                  max={32}
+                  min={4}
+                  max={45}
                   step={1}
                   value={selectedPin.glowRadius ?? 16}
                   onChange={(e) =>
@@ -536,8 +616,8 @@ export const FloorplanEditor: React.FC = () => {
                 </div>
                 <input
                   type="range"
-                  min={0.3}
-                  max={1.5}
+                  min={0.2}
+                  max={2.0}
                   step={0.05}
                   value={selectedPin.glowIntensity ?? 1}
                   onChange={(e) =>
@@ -546,6 +626,60 @@ export const FloorplanEditor: React.FC = () => {
                   aria-label="Intenzita světelné záře"
                   className="w-full"
                 />
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <label
+                  htmlFor="pin-backlight-select"
+                  className="block text-[11px] font-medium text-slate-300"
+                >
+                  Spojený Backlight (2v1 světlo)
+                </label>
+                <select
+                  id="pin-backlight-select"
+                  value={selectedPin.backlightEntityId ?? ''}
+                  onChange={(e) =>
+                    updateSelectedPin({
+                      backlightEntityId: e.target.value || undefined,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-400/20 bg-slate-950/80 px-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-400/60"
+                >
+                  <option value="">Žádný</option>
+                  {lightEntities
+                    .filter((light) => light.entity_id !== selectedPin.entityId)
+                    .map((light) => (
+                      <option key={light.entity_id} value={light.entity_id}>
+                        {getEntityFriendlyName(light)} ({light.entity_id})
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="pin-light-role-select"
+                  className="block text-[11px] font-medium text-slate-300"
+                >
+                  Role světla v místnosti
+                </label>
+                <select
+                  id="pin-light-role-select"
+                  value={selectedPin.lightRole ?? 'auto'}
+                  onChange={(e) =>
+                    updateSelectedPin({
+                      lightRole: e.target.value as FloorplanPin['lightRole'],
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-400/20 bg-slate-950/80 px-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-400/60"
+                >
+                  <option value="auto">Auto (automatická detekce)</option>
+                  <option value="main">Hlavní</option>
+                  <option value="backlight">Backlight</option>
+                  <option value="tv">TV RGB</option>
+                  <option value="kallax">Kallax RGB</option>
+                  <option value="lamp">Lampa</option>
+                </select>
               </div>
             </div>
           )}

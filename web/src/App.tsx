@@ -19,6 +19,7 @@ import {
 import clsx from 'clsx';
 import type { FloorplanThemeMode } from '@home-dashboard/shared';
 import { useDashboard } from './store/useDashboard';
+import { api } from './api/client';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { TopBar } from './components/layout/TopBar';
 import { BottomDock, type DashboardTab } from './components/layout/BottomDock';
@@ -37,6 +38,9 @@ import { RoomsWidget } from './components/widgets/RoomsWidget';
 import { ClimateWeatherWidget } from './components/widgets/ClimateWeatherWidget';
 import { MediaDevicesWidget } from './components/widgets/MediaDevicesWidget';
 import { DiscoveryModal } from './components/widgets/DiscoveryModal';
+import { ClimateAirModal } from './components/modals/ClimateAirModal';
+import { LightsFullModal } from './components/modals/LightsFullModal';
+import { KlipperFullModal } from './components/modals/KlipperFullModal';
 
 const THEME_OPTIONS: Array<{ mode: FloorplanThemeMode; label: string; icon: typeof Sun }> = [
   { mode: 'auto', label: 'Auto', icon: Sparkles },
@@ -58,6 +62,8 @@ export default function App() {
     toast,
     setThemeMode,
     enterEditMode,
+    cancelEditMode,
+    showToast,
     setDiscoveryOpen,
     logout,
   } = useDashboard();
@@ -65,6 +71,27 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<DashboardTab>('home');
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [kioskMode, setKioskMode] = useState(false);
+  const [expandedModal, setExpandedModal] = useState<'climate' | 'lights' | 'klipper' | null>(null);
+  const [klipperUrlInput, setKlipperUrlInput] = useState('');
+
+  useEffect(() => {
+    setKlipperUrlInput(config.klipperUrl ?? '');
+  }, [config.klipperUrl]);
+
+  const handleSaveKlipperUrl = async () => {
+    const trimmed = klipperUrlInput.trim();
+    try {
+      await api.saveConfig({
+        ...config,
+        klipperUrl: trimmed || undefined,
+        updatedAt: new Date().toISOString(),
+      });
+      showToast('Klipper URL byla úspěšně uložena', 'success');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Chyba při ukládání Klipper URL';
+      showToast(msg, 'error');
+    }
+  };
 
   // Global Ctrl+K / Cmd+K shortcut for Command Palette
   useEffect(() => {
@@ -166,6 +193,12 @@ export default function App() {
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
           onEnterKiosk={() => setKioskMode(true)}
           onLightsBadgeClick={() => setActiveTab('rooms')}
+          onGoHome={() => {
+            setActiveTab('home');
+            setExpandedModal(null);
+            if (editMode) cancelEditMode();
+            if (kioskMode) setKioskMode(false);
+          }}
         />
       </div>
 
@@ -194,16 +227,23 @@ export default function App() {
               <HeroFloorplanCard onOpenFullMap={() => setActiveTab('map')} />
             </div>
 
-            {/* Right 50%: 2×2 Smart Bento Tiles */}
+            {/* Right 50%: 3 Smart Bento Tiles */}
             <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-rows-2 gap-4 lg:h-full lg:min-h-0">
-              <MediaOrPrinterTile />
-              <ActivityFeedTile />
-              <ClimateDialTile />
+              <div className="sm:col-span-2 min-h-0 flex flex-col [&>*]:flex-1">
+                <ClimateDialTile onExpand={() => setExpandedModal('climate')} />
+              </div>
+              <MediaOrPrinterTile onExpand={() => setExpandedModal('klipper')} />
               <AllLightsBulbTile
                 onOpenRooms={() => setActiveTab('rooms')}
                 onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+                onExpand={() => setExpandedModal('lights')}
               />
             </div>
+          </div>
+        ) : activeTab === 'activity' ? (
+          /* ACTIVITY FEED TAB */
+          <div className="lg:h-full lg:pb-[88px]">
+            <ActivityFeedTile fullPage />
           </div>
         ) : activeTab === 'rooms' ? (
           /* ROOMS & SCENES TAB */
@@ -287,6 +327,32 @@ export default function App() {
                       );
                     })}
                   </div>
+                </div>
+              </div>
+
+              {/* Klipper URL Setting */}
+              <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 space-y-3">
+                <div>
+                  <div className="text-sm font-semibold text-zinc-100">IP / URL adresa Klipperu</div>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Moonraker API pro 3D tiskárnu (např. http://192.168.1.50:7125)
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={klipperUrlInput}
+                    onChange={(e) => setKlipperUrlInput(e.target.value)}
+                    placeholder="http://192.168.1.150:7125"
+                    className="flex-1 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-[#ff6b1a]/50 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveKlipperUrl()}
+                    className="rounded-xl px-4 py-2 text-xs font-semibold orange-orb-active cursor-pointer shrink-0"
+                  >
+                    Uložit
+                  </button>
                 </div>
               </div>
 
@@ -442,6 +508,9 @@ export default function App() {
       {!editMode && <BottomDock activeTab={activeTab} onSelectTab={setActiveTab} />}
 
       {/* Global Modals & Toasts */}
+      <ClimateAirModal open={expandedModal === 'climate'} onClose={() => setExpandedModal(null)} />
+      <LightsFullModal open={expandedModal === 'lights'} onClose={() => setExpandedModal(null)} />
+      <KlipperFullModal open={expandedModal === 'klipper'} onClose={() => setExpandedModal(null)} />
       <DiscoveryModal />
       <CommandPaletteModal
         open={commandPaletteOpen}
@@ -452,3 +521,4 @@ export default function App() {
     </div>
   );
 }
+

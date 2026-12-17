@@ -28,6 +28,7 @@ import { PinIcon } from './DevicePin';
 export interface DevicePopoverProps {
   pin: FloorplanPin;
   entity: HaEntityState;
+  backlightEntity?: HaEntityState;
   powerEntity?: HaEntityState;
   anchorRect?: DOMRect | null;
   avoidRightSidebar?: boolean;
@@ -280,27 +281,29 @@ const CapsuleSlider: React.FC<CapsuleSliderProps> = ({
   );
 };
 
-export const DevicePopover: React.FC<DevicePopoverProps> = ({
-  pin,
+interface LightControlSectionProps {
+  entity: HaEntityState;
+  pinId: string;
+  sectionTitle?: string;
+  showSectionHeader?: boolean;
+  defaultColorTab?: boolean;
+}
+
+const LightControlSection: React.FC<LightControlSectionProps> = ({
   entity,
-  powerEntity,
-  anchorRect,
-  avoidRightSidebar = false,
-  onClose,
+  pinId,
+  sectionTitle,
+  showSectionHeader = false,
+  defaultColorTab = false,
 }) => {
   const { callService } = useDashboard();
-  const cardRef = useRef<HTMLDivElement | null>(null);
-
-  const label = pin.label?.trim() || getEntityFriendlyName(entity);
   const isOn = entity.state === 'on';
   const capabilities = useMemo(
-    () => (entity.domain === 'light' ? entity.capabilities ?? getLightCapabilities(entity.attributes) : null),
+    () => entity.capabilities ?? getLightCapabilities(entity.attributes),
     [entity],
   );
 
-  // Light mode segmented toggle: 'white' | 'color'
   const inferLightTab = useCallback((): 'white' | 'color' => {
-    if (!capabilities) return 'white';
     if (capabilities.supportsColor && !capabilities.supportsColorTemp) return 'color';
     if (!capabilities.supportsColor) return 'white';
     const mode = entity.attributes.color_mode;
@@ -310,15 +313,21 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
     if (Array.isArray(entity.attributes.rgb_color) && !entity.attributes.color_temp_kelvin) {
       return 'color';
     }
-    return 'white';
-  }, [capabilities, entity.attributes.color_mode, entity.attributes.color_temp_kelvin, entity.attributes.rgb_color]);
+    return defaultColorTab ? 'color' : 'white';
+  }, [
+    capabilities.supportsColor,
+    capabilities.supportsColorTemp,
+    defaultColorTab,
+    entity.attributes.color_mode,
+    entity.attributes.color_temp_kelvin,
+    entity.attributes.rgb_color,
+  ]);
 
   const [lightTab, setLightTab] = useState<'white' | 'color'>(inferLightTab);
 
-  // Re-sync mode only when switching to a different pin
   useEffect(() => {
     setLightTab(inferLightTab());
-  }, [pin.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pinId, entity.entity_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const serverBrightnessPct = useMemo(() => {
     if (typeof entity.attributes.brightness === 'number') {
@@ -337,6 +346,389 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
     return 3000;
   }, [entity.attributes.color_temp_kelvin, entity.attributes.color_temp]);
 
+  const [brightnessPct, setBrightnessPct] = useState(serverBrightnessPct);
+  const [kelvin, setKelvin] = useState(serverKelvin);
+  const draggingRef = useRef<'brightness' | 'kelvin' | null>(null);
+  const debounceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (draggingRef.current !== 'brightness') {
+      setBrightnessPct(serverBrightnessPct);
+    }
+  }, [serverBrightnessPct]);
+
+  useEffect(() => {
+    if (draggingRef.current !== 'kelvin') {
+      setKelvin(serverKelvin);
+    }
+  }, [serverKelvin]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current !== null) {
+        window.clearTimeout(debounceRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleLightService = useCallback((fn: () => void, immediate = false) => {
+    if (debounceRef.current !== null) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    if (immediate) {
+      fn();
+    } else {
+      debounceRef.current = window.setTimeout(() => {
+        debounceRef.current = null;
+        fn();
+      }, 90);
+    }
+  }, []);
+
+  const handleToggle = () => {
+    const nextOn = !isOn;
+    void callService(
+      {
+        domain: 'light',
+        service: nextOn ? 'turn_on' : 'turn_off',
+        target: { entity_id: entity.entity_id },
+      },
+      { state: nextOn ? 'on' : 'off' },
+    );
+  };
+
+  const commitBrightness = (nextPct: number, immediate = false) => {
+    setBrightnessPct(nextPct);
+    const brightness = Math.max(1, Math.min(255, Math.round((nextPct / 100) * 255)));
+    scheduleLightService(() => {
+      void callService(
+        {
+          domain: 'light',
+          service: 'turn_on',
+          target: { entity_id: entity.entity_id },
+          serviceData: { brightness },
+        },
+        {
+          state: 'on',
+          attributes: { ...entity.attributes, brightness },
+        },
+      );
+    }, immediate);
+  };
+
+  const commitKelvin = (nextKelvin: number, immediate = false) => {
+    setKelvin(nextKelvin);
+    setLightTab('white');
+    scheduleLightService(() => {
+      void callService(
+        {
+          domain: 'light',
+          service: 'turn_on',
+          target: { entity_id: entity.entity_id },
+          serviceData: { color_temp_kelvin: nextKelvin },
+        },
+        {
+          state: 'on',
+          attributes: {
+            ...entity.attributes,
+            color_temp_kelvin: nextKelvin,
+            rgb_color: undefined,
+            color_mode: 'color_temp',
+          },
+        },
+      );
+    }, immediate);
+  };
+
+  const commitRgbColor = (rgb: [number, number, number]) => {
+    setLightTab('color');
+    void callService(
+      {
+        domain: 'light',
+        service: 'turn_on',
+        target: { entity_id: entity.entity_id },
+        serviceData: { rgb_color: rgb },
+      },
+      {
+        state: 'on',
+        attributes: {
+          ...entity.attributes,
+          rgb_color: rgb,
+          color_mode: 'rgb',
+        },
+      },
+    );
+  };
+
+  const currentRgb = getLightRgbColor(entity);
+  const currentHex = rgbToHex(currentRgb);
+  const [lr, lg, lb] = currentRgb;
+
+  const brightnessFillStyle: React.CSSProperties = isOn
+    ? {
+        background: `linear-gradient(90deg, rgba(${lr}, ${lg}, ${lb}, 0.42) 0%, rgba(${lr}, ${lg}, ${lb}, 0.78) 100%)`,
+        boxShadow: `0 0 22px -6px rgba(${lr}, ${lg}, ${lb}, 0.65)`,
+      }
+    : {
+        background: 'linear-gradient(90deg, rgba(226, 232, 240, 0.16) 0%, rgba(248, 250, 252, 0.28) 100%)',
+      };
+
+  const hasBothWhiteAndColor = Boolean(
+    capabilities.supportsColorTemp && capabilities.supportsColor,
+  );
+
+  const friendlyName = getEntityFriendlyName(entity);
+
+  return (
+    <div
+      className={clsx(
+        'space-y-2.5',
+        showSectionHeader && 'rounded-2xl border border-white/10 bg-slate-950/45 p-3',
+      )}
+    >
+      {showSectionHeader && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 shrink-0 rounded-full border border-white/25 transition-colors"
+                style={{
+                  backgroundColor: isOn ? `rgb(${lr}, ${lg}, ${lb})` : 'rgba(148, 163, 184, 0.3)',
+                  boxShadow: isOn ? `0 0 8px rgba(${lr}, ${lg}, ${lb}, 0.7)` : undefined,
+                }}
+              />
+              <span className="truncate text-xs font-semibold text-slate-100">
+                {sectionTitle ?? friendlyName}
+              </span>
+            </div>
+            <p className="telemetry-num mt-0.5 truncate text-[10px] text-slate-400">
+              {friendlyName} • {getEntitySubtitle(entity)}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isOn}
+            aria-label={isOn ? `Vypnout ${sectionTitle ?? friendlyName}` : `Zapnout ${sectionTitle ?? friendlyName}`}
+            onClick={handleToggle}
+            className={clsx(
+              'relative inline-flex h-5.5 w-10 shrink-0 cursor-pointer items-center rounded-full border transition-all duration-200',
+              !isOn && 'border-white/15 bg-slate-800/90',
+            )}
+            style={
+              isOn
+                ? {
+                    backgroundColor: `rgba(${lr}, ${lg}, ${lb}, 0.82)`,
+                    borderColor: `rgba(${lr}, ${lg}, ${lb}, 0.95)`,
+                    boxShadow: `0 0 12px -2px rgba(${lr}, ${lg}, ${lb}, 0.6)`,
+                  }
+                : undefined
+            }
+          >
+            <span
+              className={clsx(
+                'inline-block h-3.5 w-3.5 rounded-full bg-white shadow-md transition-transform duration-200',
+                isOn ? 'translate-x-5' : 'translate-x-1',
+              )}
+            />
+          </button>
+        </div>
+      )}
+
+      {/* Tactile Capsule Brightness Slider */}
+      {capabilities.supportsBrightness && (
+        <CapsuleSlider
+          value={brightnessPct}
+          min={1}
+          max={100}
+          step={1}
+          label="Jas"
+          valueLabel={`${brightnessPct} %`}
+          icon={<Sun className="h-4 w-4" />}
+          fillStyle={brightnessFillStyle}
+          heightClass={showSectionHeader ? 'h-9' : 'h-10'}
+          onDragStart={() => {
+            draggingRef.current = 'brightness';
+          }}
+          onChange={(v) => commitBrightness(v, false)}
+          onCommit={(v) => {
+            draggingRef.current = null;
+            commitBrightness(v, true);
+          }}
+        />
+      )}
+
+      {/* Segmented Mode Control: Bílá | Barvy */}
+      {hasBothWhiteAndColor && (
+        <div
+          role="tablist"
+          aria-label={`Režim barvy světla: ${sectionTitle ?? friendlyName}`}
+          className="grid grid-cols-2 rounded-xl border border-white/10 bg-slate-950/65 p-0.5 shadow-inner"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={lightTab === 'white'}
+            onClick={() => setLightTab('white')}
+            className={clsx(
+              'flex items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-semibold transition-all cursor-pointer',
+              lightTab === 'white'
+                ? 'bg-white/14 text-white shadow-sm ring-1 ring-white/20'
+                : 'text-slate-400 hover:text-slate-200',
+            )}
+          >
+            <Thermometer className="h-3.5 w-3.5" />
+            <span>Bílá</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={lightTab === 'color'}
+            onClick={() => setLightTab('color')}
+            className={clsx(
+              'flex items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-semibold transition-all cursor-pointer',
+              lightTab === 'color'
+                ? 'bg-white/14 text-white shadow-sm ring-1 ring-white/20'
+                : 'text-slate-400 hover:text-slate-200',
+            )}
+          >
+            <Palette className="h-3.5 w-3.5" />
+            <span>Barvy</span>
+          </button>
+        </div>
+      )}
+
+      {/* WHITE MODE: Tactile Kelvin Capsule Slider + Presets */}
+      {capabilities.supportsColorTemp && (!hasBothWhiteAndColor || lightTab === 'white') && (
+        <div className="space-y-2">
+          <CapsuleSlider
+            value={Math.max(
+              capabilities.minColorTempKelvin,
+              Math.min(capabilities.maxColorTempKelvin, kelvin),
+            )}
+            min={capabilities.minColorTempKelvin}
+            max={capabilities.maxColorTempKelvin}
+            step={50}
+            label="Teplota bílé"
+            valueLabel={`${kelvin} K`}
+            icon={<Thermometer className="h-4 w-4" />}
+            trackBackground="linear-gradient(90deg, #ff9636 0%, #ffd89b 42%, #f8fafc 74%, #bae6fd 100%)"
+            showThumbIndicator
+            heightClass={showSectionHeader ? 'h-9' : 'h-10'}
+            onDragStart={() => {
+              draggingRef.current = 'kelvin';
+            }}
+            onChange={(v) => commitKelvin(v, false)}
+            onCommit={(v) => {
+              draggingRef.current = null;
+              commitKelvin(v, true);
+            }}
+          />
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              { label: 'Teplá', value: 2700 },
+              { label: 'Neutrální', value: 4000 },
+              { label: 'Denní', value: 5500 },
+            ].map((preset) => {
+              const clamped = Math.max(
+                capabilities.minColorTempKelvin,
+                Math.min(capabilities.maxColorTempKelvin, preset.value),
+              );
+              const active = Math.abs(kelvin - clamped) <= 150 && !entity.attributes.rgb_color;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => commitKelvin(clamped, true)}
+                  className={clsx(
+                    'rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition-all cursor-pointer active:scale-95',
+                    active
+                      ? 'border-white/30 bg-white/14 text-white'
+                      : 'border-white/10 bg-slate-950/45 text-slate-400 hover:border-white/20 hover:text-slate-100',
+                  )}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* COLOR MODE: Curated Swatches + Custom Color Picker */}
+      {capabilities.supportsColor && (!hasBothWhiteAndColor || lightTab === 'color') && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-slate-300">Rychlé barvy</span>
+            <label className="relative flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-slate-950/60 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:border-white/30 hover:text-white">
+              <span
+                className="h-3 w-3 rounded-full border border-white/40"
+                style={{ backgroundColor: currentHex }}
+              />
+              <span>Vlastní</span>
+              <input
+                type="color"
+                value={currentHex}
+                onChange={(e) => commitRgbColor(hexToRgb(e.target.value))}
+                aria-label={`Vybrat vlastní RGB barvu (${sectionTitle ?? friendlyName})`}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-8 gap-1.5">
+            {COLOR_SWATCHES.map((swatch) => {
+              const isMatch =
+                Array.isArray(entity.attributes.rgb_color) &&
+                Math.abs(entity.attributes.rgb_color[0] - swatch.rgb[0]) < 18 &&
+                Math.abs(entity.attributes.rgb_color[1] - swatch.rgb[1]) < 18 &&
+                Math.abs(entity.attributes.rgb_color[2] - swatch.rgb[2]) < 18;
+              return (
+                <button
+                  key={swatch.hex}
+                  type="button"
+                  title={swatch.name}
+                  aria-label={`Barva: ${swatch.name}`}
+                  onClick={() => commitRgbColor(swatch.rgb)}
+                  className={clsx(
+                    'h-7.5 w-full rounded-xl border transition-transform hover:scale-110 active:scale-95 cursor-pointer',
+                    isMatch ? 'border-white ring-2 ring-white/60 scale-105' : 'border-white/20',
+                  )}
+                  style={{
+                    backgroundColor: swatch.hex,
+                    boxShadow: isMatch ? `0 0 14px ${swatch.hex}99` : undefined,
+                  }}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const DevicePopover: React.FC<DevicePopoverProps> = ({
+  pin,
+  entity,
+  backlightEntity,
+  powerEntity,
+  anchorRect,
+  avoidRightSidebar = false,
+  onClose,
+}) => {
+  const { callService } = useDashboard();
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  const label = pin.label?.trim() || getEntityFriendlyName(entity);
+  const isDualLight = Boolean(
+    entity.domain === 'light' && backlightEntity && backlightEntity.domain === 'light',
+  );
+  const isMainOn = entity.state === 'on';
+  const isBacklightOn = Boolean(backlightEntity && backlightEntity.state === 'on');
+  const isOn = isDualLight ? isMainOn || isBacklightOn : isMainOn;
+
   const serverVolumePct = useMemo(() => {
     if (typeof entity.attributes.volume_level === 'number') {
       return Math.max(0, Math.min(100, Math.round(entity.attributes.volume_level * 100)));
@@ -344,23 +736,9 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
     return 40;
   }, [entity.attributes.volume_level]);
 
-  const [brightnessPct, setBrightnessPct] = useState(serverBrightnessPct);
-  const [kelvin, setKelvin] = useState(serverKelvin);
   const [volumePct, setVolumePct] = useState(serverVolumePct);
-  const draggingSliderRef = useRef<'brightness' | 'kelvin' | 'volume' | null>(null);
+  const draggingSliderRef = useRef<'volume' | null>(null);
   const debounceRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (draggingSliderRef.current !== 'brightness') {
-      setBrightnessPct(serverBrightnessPct);
-    }
-  }, [serverBrightnessPct]);
-
-  useEffect(() => {
-    if (draggingSliderRef.current !== 'kelvin') {
-      setKelvin(serverKelvin);
-    }
-  }, [serverKelvin]);
 
   useEffect(() => {
     if (draggingSliderRef.current !== 'volume') {
@@ -430,8 +808,8 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
         return;
       }
 
-      const cardW = 332;
-      const cardH = cardRef.current?.offsetHeight || 340;
+      const cardW = isDualLight ? 348 : 332;
+      const cardH = cardRef.current?.offsetHeight || (isDualLight ? 480 : 340);
       const margin = 16;
       const topSafe = vw >= 1024 ? 86 : margin;
       const rightSafe = avoidRightSidebar && vw >= 1024 ? (vw >= 1280 ? 426 : 400) : margin;
@@ -460,11 +838,46 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
     computePosition();
     window.addEventListener('resize', computePosition);
     return () => window.removeEventListener('resize', computePosition);
-  }, [anchorRect, avoidRightSidebar, entity.domain, lightTab]);
+  }, [anchorRect, avoidRightSidebar, entity.domain, isDualLight]);
 
-  // Light service handlers
+  // Master light toggle (supports 2-in-1 combined pins)
   const handleLightToggle = () => {
-    const nextOn = !isOn;
+    if (isDualLight && backlightEntity) {
+      if (isMainOn || isBacklightOn) {
+        if (isMainOn) {
+          void callService(
+            {
+              domain: 'light',
+              service: 'turn_off',
+              target: { entity_id: entity.entity_id },
+            },
+            { state: 'off' },
+          );
+        }
+        if (isBacklightOn) {
+          void callService(
+            {
+              domain: 'light',
+              service: 'turn_off',
+              target: { entity_id: backlightEntity.entity_id },
+            },
+            { state: 'off' },
+          );
+        }
+      } else {
+        void callService(
+          {
+            domain: 'light',
+            service: 'turn_on',
+            target: { entity_id: entity.entity_id },
+          },
+          { state: 'on' },
+        );
+      }
+      return;
+    }
+
+    const nextOn = !isMainOn;
     void callService(
       {
         domain: 'light',
@@ -475,71 +888,8 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
     );
   };
 
-  const commitBrightness = (nextPct: number, immediate = false) => {
-    setBrightnessPct(nextPct);
-    const brightness = Math.max(1, Math.min(255, Math.round((nextPct / 100) * 255)));
-    scheduleService(() => {
-      void callService(
-        {
-          domain: 'light',
-          service: 'turn_on',
-          target: { entity_id: entity.entity_id },
-          serviceData: { brightness },
-        },
-        {
-          state: 'on',
-          attributes: { ...entity.attributes, brightness },
-        },
-      );
-    }, immediate);
-  };
-
-  const commitKelvin = (nextKelvin: number, immediate = false) => {
-    setKelvin(nextKelvin);
-    setLightTab('white');
-    scheduleService(() => {
-      void callService(
-        {
-          domain: 'light',
-          service: 'turn_on',
-          target: { entity_id: entity.entity_id },
-          serviceData: { color_temp_kelvin: nextKelvin },
-        },
-        {
-          state: 'on',
-          attributes: {
-            ...entity.attributes,
-            color_temp_kelvin: nextKelvin,
-            rgb_color: undefined,
-            color_mode: 'color_temp',
-          },
-        },
-      );
-    }, immediate);
-  };
-
-  const commitRgbColor = (rgb: [number, number, number]) => {
-    setLightTab('color');
-    void callService(
-      {
-        domain: 'light',
-        service: 'turn_on',
-        target: { entity_id: entity.entity_id },
-        serviceData: { rgb_color: rgb },
-      },
-      {
-        state: 'on',
-        attributes: {
-          ...entity.attributes,
-          rgb_color: rgb,
-          color_mode: 'rgb',
-        },
-      },
-    );
-  };
-
   const handleSimpleToggle = () => {
-    const nextOn = !isOn;
+    const nextOn = !isMainOn;
     void callService(
       {
         domain: entity.domain,
@@ -665,9 +1015,33 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
     return null;
   }, [entity.attributes.current_power_w, entity.attributes.power, powerEntity]);
 
-  const currentRgb = getLightRgbColor(entity);
-  const currentHex = rgbToHex(currentRgb);
+  const activeHeaderEntity =
+    isDualLight && !isMainOn && isBacklightOn && backlightEntity ? backlightEntity : entity;
+  const currentRgb = getLightRgbColor(activeHeaderEntity);
   const [lr, lg, lb] = currentRgb;
+
+  const headerSubtitle = useMemo(() => {
+    if (!isDualLight || !backlightEntity) {
+      return getEntitySubtitle(entity);
+    }
+    if (!isMainOn && !isBacklightOn) return 'Zhasnuto';
+    const parts: string[] = [];
+    if (isMainOn) {
+      const pct =
+        typeof entity.attributes.brightness === 'number'
+          ? ` ${Math.round((entity.attributes.brightness / 255) * 100)} %`
+          : '';
+      parts.push(`Hlavní${pct}`);
+    }
+    if (isBacklightOn) {
+      const pct =
+        typeof backlightEntity.attributes.brightness === 'number'
+          ? ` ${Math.round((backlightEntity.attributes.brightness / 255) * 100)} %`
+          : '';
+      parts.push(`RGB${pct}`);
+    }
+    return parts.join(' • ');
+  }, [backlightEntity, entity, isBacklightOn, isDualLight, isMainOn]);
 
   const isHeaderToggleable =
     entity.domain === 'light' ||
@@ -685,19 +1059,6 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
         }
       : undefined;
 
-  const brightnessFillStyle: React.CSSProperties = isOn
-    ? {
-        background: `linear-gradient(90deg, rgba(${lr}, ${lg}, ${lb}, 0.42) 0%, rgba(${lr}, ${lg}, ${lb}, 0.78) 100%)`,
-        boxShadow: `0 0 22px -6px rgba(${lr}, ${lg}, ${lb}, 0.65)`,
-      }
-    : {
-        background: 'linear-gradient(90deg, rgba(226, 232, 240, 0.16) 0%, rgba(248, 250, 252, 0.28) 100%)',
-      };
-
-  const hasBothWhiteAndColor = Boolean(
-    capabilities?.supportsColorTemp && capabilities?.supportsColor,
-  );
-
   return (
     <div
       ref={cardRef}
@@ -707,9 +1068,9 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       className={clsx(
-        'glass-popover animate-spatial-in relative z-50 overflow-hidden rounded-2xl p-4 text-slate-100',
+        'glass-popover animate-spatial-in relative z-50 max-h-[calc(100vh-32px)] overflow-y-auto overflow-x-hidden rounded-2xl p-4 text-slate-100',
         isDockedFallback &&
-          'fixed bottom-4 left-4 right-4 sm:left-5 sm:right-auto sm:bottom-5 sm:w-[336px]',
+          'fixed bottom-4 left-4 right-4 sm:left-5 sm:right-auto sm:bottom-5 sm:w-[344px]',
       )}
     >
       {/* Dynamic subtle ambient top glow synced to the active light's color */}
@@ -742,7 +1103,7 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
           <div className="min-w-0">
             <h3 className="truncate text-sm font-semibold text-slate-50">{label}</h3>
             <p className="telemetry-num truncate text-[11px] text-slate-400">
-              {getEntitySubtitle(entity)}
+              {headerSubtitle}
             </p>
           </div>
         </div>
@@ -795,178 +1156,27 @@ export const DevicePopover: React.FC<DevicePopoverProps> = ({
       </div>
 
       <div className="relative z-10 mt-3.5 space-y-3">
-        {/* LIGHT CONTROLS */}
-        {entity.domain === 'light' && capabilities && (
-          <>
-            {/* Tactile 40px Capsule Brightness Slider */}
-            {capabilities.supportsBrightness && (
-              <CapsuleSlider
-                value={brightnessPct}
-                min={1}
-                max={100}
-                step={1}
-                label="Jas"
-                valueLabel={`${brightnessPct} %`}
-                icon={<Sun className="h-4 w-4" />}
-                fillStyle={brightnessFillStyle}
-                onDragStart={() => {
-                  draggingSliderRef.current = 'brightness';
-                }}
-                onChange={(v) => commitBrightness(v, false)}
-                onCommit={(v) => {
-                  draggingSliderRef.current = null;
-                  commitBrightness(v, true);
-                }}
+        {/* LIGHT CONTROLS (single or 2-in-1 Main + Backlight) */}
+        {entity.domain === 'light' && (
+          isDualLight && backlightEntity ? (
+            <div className="space-y-3">
+              <LightControlSection
+                entity={entity}
+                pinId={pin.id}
+                sectionTitle="Hlavní světlo"
+                showSectionHeader
               />
-            )}
-
-            {/* Segmented Mode Control: Bílá | Barvy */}
-            {hasBothWhiteAndColor && (
-              <div
-                role="tablist"
-                aria-label="Režim barvy světla"
-                className="grid grid-cols-2 rounded-xl border border-white/10 bg-slate-950/65 p-0.5 shadow-inner"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={lightTab === 'white'}
-                  onClick={() => setLightTab('white')}
-                  className={clsx(
-                    'flex items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-semibold transition-all cursor-pointer',
-                    lightTab === 'white'
-                      ? 'bg-white/14 text-white shadow-sm ring-1 ring-white/20'
-                      : 'text-slate-400 hover:text-slate-200',
-                  )}
-                >
-                  <Thermometer className="h-3.5 w-3.5" />
-                  <span>Bílá</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={lightTab === 'color'}
-                  onClick={() => setLightTab('color')}
-                  className={clsx(
-                    'flex items-center justify-center gap-1.5 rounded-[10px] py-1.5 text-xs font-semibold transition-all cursor-pointer',
-                    lightTab === 'color'
-                      ? 'bg-white/14 text-white shadow-sm ring-1 ring-white/20'
-                      : 'text-slate-400 hover:text-slate-200',
-                  )}
-                >
-                  <Palette className="h-3.5 w-3.5" />
-                  <span>Barvy</span>
-                </button>
-              </div>
-            )}
-
-            {/* WHITE MODE: Tactile Kelvin Capsule Slider + Presets */}
-            {capabilities.supportsColorTemp && (!hasBothWhiteAndColor || lightTab === 'white') && (
-              <div className="space-y-2">
-                <CapsuleSlider
-                  value={Math.max(
-                    capabilities.minColorTempKelvin,
-                    Math.min(capabilities.maxColorTempKelvin, kelvin),
-                  )}
-                  min={capabilities.minColorTempKelvin}
-                  max={capabilities.maxColorTempKelvin}
-                  step={50}
-                  label="Teplota bílé"
-                  valueLabel={`${kelvin} K`}
-                  icon={<Thermometer className="h-4 w-4" />}
-                  trackBackground="linear-gradient(90deg, #ff9636 0%, #ffd89b 42%, #f8fafc 74%, #bae6fd 100%)"
-                  showThumbIndicator
-                  onDragStart={() => {
-                    draggingSliderRef.current = 'kelvin';
-                  }}
-                  onChange={(v) => commitKelvin(v, false)}
-                  onCommit={(v) => {
-                    draggingSliderRef.current = null;
-                    commitKelvin(v, true);
-                  }}
-                />
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[
-                    { label: 'Teplá', value: 2700 },
-                    { label: 'Neutrální', value: 4000 },
-                    { label: 'Denní', value: 5500 },
-                  ].map((preset) => {
-                    const clamped = Math.max(
-                      capabilities.minColorTempKelvin,
-                      Math.min(capabilities.maxColorTempKelvin, preset.value),
-                    );
-                    const active = Math.abs(kelvin - clamped) <= 150 && !entity.attributes.rgb_color;
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => commitKelvin(clamped, true)}
-                        className={clsx(
-                          'rounded-xl border px-2 py-1.5 text-[11px] font-semibold transition-all cursor-pointer active:scale-95',
-                          active
-                            ? 'border-white/30 bg-white/14 text-white'
-                            : 'border-white/10 bg-slate-950/45 text-slate-400 hover:border-white/20 hover:text-slate-100',
-                        )}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* COLOR MODE: Curated Swatches + Custom Color Picker */}
-            {capabilities.supportsColor && (!hasBothWhiteAndColor || lightTab === 'color') && (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-300">Rychlé barvy</span>
-                  <label className="relative flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-slate-950/60 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:border-white/30 hover:text-white">
-                    <span
-                      className="h-3 w-3 rounded-full border border-white/40"
-                      style={{ backgroundColor: currentHex }}
-                    />
-                    <span>Vlastní</span>
-                    <input
-                      type="color"
-                      value={currentHex}
-                      onChange={(e) => commitRgbColor(hexToRgb(e.target.value))}
-                      aria-label="Vybrat vlastní RGB barvu"
-                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                    />
-                  </label>
-                </div>
-                <div className="grid grid-cols-8 gap-1.5">
-                  {COLOR_SWATCHES.map((swatch) => {
-                    const isMatch =
-                      Array.isArray(entity.attributes.rgb_color) &&
-                      Math.abs(entity.attributes.rgb_color[0] - swatch.rgb[0]) < 18 &&
-                      Math.abs(entity.attributes.rgb_color[1] - swatch.rgb[1]) < 18 &&
-                      Math.abs(entity.attributes.rgb_color[2] - swatch.rgb[2]) < 18;
-                    return (
-                      <button
-                        key={swatch.hex}
-                        type="button"
-                        title={swatch.name}
-                        aria-label={`Barva: ${swatch.name}`}
-                        onClick={() => commitRgbColor(swatch.rgb)}
-                        className={clsx(
-                          'h-8 w-full rounded-xl border transition-transform hover:scale-110 active:scale-95 cursor-pointer',
-                          isMatch
-                            ? 'border-white ring-2 ring-white/60 scale-105'
-                            : 'border-white/20',
-                        )}
-                        style={{
-                          backgroundColor: swatch.hex,
-                          boxShadow: isMatch ? `0 0 14px ${swatch.hex}99` : undefined,
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </>
+              <LightControlSection
+                entity={backlightEntity}
+                pinId={pin.id}
+                sectionTitle="Backlight (podsvícení)"
+                showSectionHeader
+                defaultColorTab
+              />
+            </div>
+          ) : (
+            <LightControlSection entity={entity} pinId={pin.id} />
+          )
         )}
 
         {/* SWITCH / OUTLET / FAN DETAILS */}

@@ -5,6 +5,8 @@ import type {
   DashboardConfig,
   HaDiscoverySummary,
   HaServiceCallRequest,
+  KlipperCommandRequest,
+  KlipperStatusResponse,
   LoginResponse,
   ServiceCallResponse,
 } from '@home-dashboard/shared';
@@ -145,6 +147,17 @@ export const api = {
     return request<ConfigUpdateResponse>('/api/v1/config', {
       method: 'PUT',
       body: JSON.stringify(config),
+    });
+  },
+
+  getKlipperStatus(): Promise<KlipperStatusResponse> {
+    return request<KlipperStatusResponse>('/api/v1/klipper/status', { method: 'GET' });
+  },
+
+  sendKlipperCommand(req: KlipperCommandRequest): Promise<KlipperStatusResponse> {
+    return request<KlipperStatusResponse>('/api/v1/klipper/command', {
+      method: 'POST',
+      body: JSON.stringify(req),
     });
   },
 };

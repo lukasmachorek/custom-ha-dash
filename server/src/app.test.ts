@@ -12,6 +12,8 @@ import type {
   HaDiscoverySummary,
   HaEntityState,
   HealthResponse,
+  KlipperCommandRequest,
+  KlipperStatusResponse,
   LoginResponse,
   ServerWsMessage,
 } from '@home-dashboard/shared';
@@ -438,5 +440,135 @@ describe('Home Dashboard backend integration', () => {
       await isolated.cleanup();
       await fs.rm(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it('PUT /api/v1/config stores and ConfigStore reloads pinSizeScale, labelSizeScale, klipperUrl and pin pinScale, backlightEntityId, lightRole', async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ha-dash-config-ext-'));
+    const isolated = await createTestServer({ dataDir: tempDir });
+    try {
+      const loginRes = await isolated.ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        payload: { password: TEST_PASSWORD, returnToken: true },
+      });
+      const { token } = loginRes.json<LoginResponse>();
+
+      const advancedConfig: DashboardConfig = {
+        version: 1,
+        themeMode: 'day',
+        showRoomLabels: true,
+        showPowerBadges: true,
+        pinSizeScale: 1.4,
+        labelSizeScale: 1.2,
+        klipperUrl: 'http://192.168.1.50:7125',
+        favoriteScenes: [],
+        hiddenAreas: [],
+        pins: [
+          {
+            id: 'pin-advanced-test',
+            entityId: 'light.obyvak_strop',
+            xPercent: 40,
+            yPercent: 40,
+            label: 'Test Pin',
+            icon: 'ceiling',
+            pinScale: 1.5,
+            backlightEntityId: 'light.obyvak_ambilight',
+            lightRole: 'tv',
+          },
+        ],
+        updatedAt: new Date().toISOString(),
+      };
+
+      const putRes = await isolated.ctx.app.inject({
+        method: 'PUT',
+        url: '/api/v1/config',
+        headers: { authorization: `Bearer ${token}` },
+        payload: advancedConfig,
+      });
+      assert.equal(putRes.statusCode, 200);
+
+      const reloadedStore = new ConfigStore(tempDir, false);
+      const loaded = await reloadedStore.load();
+      assert.equal(loaded.pinSizeScale, 1.4);
+      assert.equal(loaded.labelSizeScale, 1.2);
+      assert.equal(loaded.klipperUrl, 'http://192.168.1.50:7125');
+      assert.equal(loaded.pins.length, 1);
+      assert.equal(loaded.pins[0].pinScale, 1.5);
+      assert.equal(loaded.pins[0].backlightEntityId, 'light.obyvak_ambilight');
+      assert.equal(loaded.pins[0].lightRole, 'tv');
+    } finally {
+      await isolated.cleanup();
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces authentication on Klipper status and command endpoints and processes set_temp, start_print, pause, resume', async () => {
+    // Unauthenticated -> 401
+    const unauthStatus = await server.ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/klipper/status',
+    });
+    assert.equal(unauthStatus.statusCode, 401);
+
+    const unauthCmd = await server.ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/klipper/command',
+      payload: { action: 'pause' },
+    });
+    assert.equal(unauthCmd.statusCode, 401);
+
+    // Authenticated GET status
+    const statusRes = await server.ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/klipper/status',
+      headers: { authorization: `Bearer ${bearerToken}` },
+    });
+    assert.equal(statusRes.statusCode, 200);
+    const klipperStatus = statusRes.json<KlipperStatusResponse>();
+    assert.ok(klipperStatus);
+
+    // Command: set_temp
+    const setTempRes = await server.ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/klipper/command',
+      headers: { authorization: `Bearer ${bearerToken}` },
+      payload: { action: 'set_temp', extruderTarget: 215, bedTarget: 60 } as KlipperCommandRequest,
+    });
+    assert.equal(setTempRes.statusCode, 200);
+    const setTempBody = setTempRes.json<KlipperStatusResponse>();
+    assert.equal(setTempBody.extruderTarget, 215);
+    assert.equal(setTempBody.bedTarget, 60);
+
+    // Command: start_print
+    const startRes = await server.ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/klipper/command',
+      headers: { authorization: `Bearer ${bearerToken}` },
+      payload: { action: 'start_print', filename: 'batcave_cable_mount_v3.gcode' } as KlipperCommandRequest,
+    });
+    assert.equal(startRes.statusCode, 200);
+    const startBody = startRes.json<KlipperStatusResponse>();
+    assert.equal(startBody.state, 'printing');
+    assert.equal(startBody.filename, 'batcave_cable_mount_v3.gcode');
+
+    // Command: pause
+    const pauseRes = await server.ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/klipper/command',
+      headers: { authorization: `Bearer ${bearerToken}` },
+      payload: { action: 'pause' } as KlipperCommandRequest,
+    });
+    assert.equal(pauseRes.statusCode, 200);
+    assert.equal(pauseRes.json<KlipperStatusResponse>().state, 'paused');
+
+    // Command: resume
+    const resumeRes = await server.ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/klipper/command',
+      headers: { authorization: `Bearer ${bearerToken}` },
+      payload: { action: 'resume' } as KlipperCommandRequest,
+    });
+    assert.equal(resumeRes.statusCode, 200);
+    assert.equal(resumeRes.json<KlipperStatusResponse>().state, 'printing');
   });
 });

@@ -99,3 +99,38 @@ export type ClientWsMessage =
       requestId?: string;
       payload: DashboardConfig;
     };
+
+export interface KlipperGcodeFile {
+  filename: string;
+  size?: number;
+  modified?: number;
+  estimatedTimeSec?: number;
+}
+
+export interface KlipperStatusResponse {
+  connected: boolean;
+  source: 'moonraker' | 'ha' | 'demo';
+  klipperUrl: string | null;
+  powerOn: boolean;
+  powerEntityId: string | null;
+  state: 'printing' | 'paused' | 'complete' | 'standby' | 'error' | 'offline';
+  stateLabel: string;
+  filename: string | null;
+  progressPct: number; // 0..100
+  printDurationSec: number;
+  remainingTimeSec: number | null;
+  etaIso: string | null;
+  extruderTemp: number;
+  extruderTarget: number;
+  bedTemp: number;
+  bedTarget: number;
+  webcamUrl: string | null;
+  availableFiles: KlipperGcodeFile[];
+}
+
+export interface KlipperCommandRequest {
+  action: 'set_temp' | 'start_print' | 'pause' | 'resume' | 'cancel' | 'toggle_power';
+  extruderTarget?: number;
+  bedTarget?: number;
+  filename?: string;
+}

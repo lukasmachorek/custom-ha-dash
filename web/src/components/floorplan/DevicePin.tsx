@@ -26,9 +26,11 @@ import { getLightRgbColor } from './LightGlowLayer';
 export interface DevicePinProps {
   pin: FloorplanPin;
   entity?: HaEntityState;
+  backlightEntity?: HaEntityState;
   powerEntity?: HaEntityState;
   showPowerBadge?: boolean;
   pinSizePx?: number;
+  labelSizeScale?: number;
   editMode: boolean;
   isSelected: boolean;
   onToggle: () => void;
@@ -144,10 +146,39 @@ function parseLivePowerWatts(entity?: HaEntityState, powerEntity?: HaEntityState
   return null;
 }
 
+function getBrightnessPct(entity?: HaEntityState): number | null {
+  if (!entity || entity.state !== 'on') return null;
+  if (typeof entity.attributes.brightness === 'number') {
+    return Math.max(1, Math.round((entity.attributes.brightness / 255) * 100));
+  }
+  return null;
+}
+
 function getHoverStatusText(
   entity: HaEntityState | undefined,
   powerWatts: number | null,
+  backlightEntity?: HaEntityState,
 ): string {
+  if (backlightEntity) {
+    const mainOn = entity?.state === 'on';
+    const backOn = backlightEntity.state === 'on';
+    if (!mainOn && !backOn) {
+      const mainUnavail = !entity || entity.state === 'unavailable' || entity.state === 'unknown';
+      const backUnavail =
+        backlightEntity.state === 'unavailable' || backlightEntity.state === 'unknown';
+      return mainUnavail && backUnavail ? 'Nedostupné' : 'Zhasnuto';
+    }
+    const mainPct = getBrightnessPct(entity);
+    const backPct = getBrightnessPct(backlightEntity);
+    if (mainOn && backOn) {
+      return `Hlavní ${mainPct !== null ? `${mainPct} %` : 'ON'} • RGB ${backPct !== null ? `${backPct} %` : 'ON'}`;
+    }
+    if (mainOn) {
+      return mainPct !== null ? `Hlavní • ${mainPct} %` : 'Hlavní • Rozsvíceno';
+    }
+    return backPct !== null ? `RGB • ${backPct} %` : 'RGB • Rozsvíceno';
+  }
+
   if (!entity) return 'Entita nenalezena';
   if (entity.state === 'unavailable' || entity.state === 'unknown') return 'Nedostupné';
 
@@ -192,9 +223,11 @@ function getHoverStatusText(
 export const DevicePin: React.FC<DevicePinProps> = ({
   pin,
   entity,
+  backlightEntity,
   powerEntity,
   showPowerBadge = true,
   pinSizePx = 36,
+  labelSizeScale = 1,
   editMode,
   isSelected,
   onToggle,
@@ -223,21 +256,42 @@ export const DevicePin: React.FC<DevicePinProps> = ({
     pointerOriginRef.current = null;
   };
 
-  const label = pin.label?.trim() || (entity ? getEntityFriendlyName(entity) : pin.entityId);
-  const domain = entity?.domain ?? '';
-  const isUnavailable = !entity || entity.state === 'unavailable' || entity.state === 'unknown';
+  const label =
+    pin.label?.trim() ||
+    (entity ? getEntityFriendlyName(entity) : backlightEntity ? getEntityFriendlyName(backlightEntity) : pin.entityId);
+  const domain = entity?.domain ?? backlightEntity?.domain ?? '';
+  const isMainUnavailable = !entity || entity.state === 'unavailable' || entity.state === 'unknown';
+  const isBacklightUnavailable =
+    !backlightEntity ||
+    backlightEntity.state === 'unavailable' ||
+    backlightEntity.state === 'unknown';
+  const isUnavailable = backlightEntity ? isMainUnavailable && isBacklightUnavailable : isMainUnavailable;
 
-  const isLight = domain === 'light';
-  const isLightOn = isLight && entity?.state === 'on';
+  const isLight = domain === 'light' || Boolean(backlightEntity);
+  const isMainLightOn = entity?.domain === 'light' && entity?.state === 'on';
+  const isBacklightOn = Boolean(backlightEntity && backlightEntity.state === 'on');
+  const isDualOn = isMainLightOn && isBacklightOn;
+  const isLightOn = isLight && (isMainLightOn || isBacklightOn);
+
   const isSwitchLike = domain === 'switch' || domain === 'fan' || domain === 'input_boolean';
   const isSwitchOn = isSwitchLike && entity?.state === 'on';
   const isMediaActive = domain === 'media_player' && (entity?.state === 'playing' || entity?.state === 'on');
   const isClimateActive = domain === 'climate' && entity?.state !== 'off' && !isUnavailable;
 
-  const brightnessPct =
-    isLightOn && typeof entity?.attributes.brightness === 'number'
-      ? Math.max(1, Math.round((entity.attributes.brightness / 255) * 100))
-      : null;
+  const mainBrightnessPct = getBrightnessPct(entity);
+  const backBrightnessPct = getBrightnessPct(backlightEntity);
+
+  const lightPillText = !isLightOn
+    ? null
+    : isDualOn
+      ? 'Hlavní+RGB'
+      : isBacklightOn && !isMainLightOn
+        ? backBrightnessPct !== null
+          ? `RGB • ${backBrightnessPct}%`
+          : 'RGB'
+        : mainBrightnessPct !== null
+          ? `${mainBrightnessPct}%`
+          : null;
 
   const powerWatts = parseLivePowerWatts(entity, powerEntity);
   const showWattChip =
@@ -247,45 +301,55 @@ export const DevicePin: React.FC<DevicePinProps> = ({
     powerWatts !== null &&
     powerWatts >= 1;
 
-  const [r, g, b] = isLightOn ? getLightRgbColor(entity) : [255, 206, 128];
+  const [mr, mg, mb] = isMainLightOn ? getLightRgbColor(entity) : [255, 206, 128];
+  const [br, bg, bb] = isBacklightOn ? getLightRgbColor(backlightEntity) : [255, 206, 128];
+
+  const [r, g, b] = isMainLightOn ? [mr, mg, mb] : isBacklightOn ? [br, bg, bb] : [255, 206, 128];
   // Lift light icon color slightly toward white so even deep blues stay crisp
   const iconR = Math.round(r + (255 - r) * 0.25);
   const iconG = Math.round(g + (255 - g) * 0.25);
   const iconB = Math.round(b + (255 - b) * 0.25);
 
-  const badgeStyle: React.CSSProperties | undefined = isLightOn
+  const badgeStyle: React.CSSProperties | undefined = isDualOn
     ? {
-        background: `radial-gradient(circle at 35% 30%, rgba(${r}, ${g}, ${b}, 0.42), rgba(11, 17, 30, 0.88) 78%)`,
-        borderColor: `rgba(${r}, ${g}, ${b}, 0.82)`,
+        background: `radial-gradient(circle at 38% 34%, rgba(${mr}, ${mg}, ${mb}, 0.52) 0%, rgba(${br}, ${bg}, ${bb}, 0.28) 56%, rgba(11, 17, 30, 0.9) 86%)`,
+        borderColor: `rgba(${br}, ${bg}, ${bb}, 0.92)`,
         color: `rgb(${iconR}, ${iconG}, ${iconB})`,
-        boxShadow: `0 0 18px rgba(${r}, ${g}, ${b}, 0.52), 0 4px 14px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.26)`,
+        boxShadow: `0 0 18px rgba(${br}, ${bg}, ${bb}, 0.58), 0 0 8px rgba(${mr}, ${mg}, ${mb}, 0.42), 0 4px 14px rgba(0, 0, 0, 0.58), inset 0 0 0 1.5px rgba(${br}, ${bg}, ${bb}, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.28)`,
       }
-    : isSwitchOn
+    : isLightOn
       ? {
-          background: 'radial-gradient(circle at 35% 30%, rgba(16, 185, 129, 0.28), rgba(11, 17, 30, 0.9) 80%)',
-          borderColor: 'rgba(56, 189, 248, 0.72)',
-          color: '#67e8f9',
-          boxShadow: '0 0 16px rgba(56, 189, 248, 0.36), 0 4px 14px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
+          background: `radial-gradient(circle at 35% 30%, rgba(${r}, ${g}, ${b}, 0.42), rgba(11, 17, 30, 0.88) 78%)`,
+          borderColor: `rgba(${r}, ${g}, ${b}, 0.82)`,
+          color: `rgb(${iconR}, ${iconG}, ${iconB})`,
+          boxShadow: `0 0 18px rgba(${r}, ${g}, ${b}, 0.52), 0 4px 14px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.26)`,
         }
-      : isMediaActive
+      : isSwitchOn
         ? {
-            background: 'radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.3), rgba(11, 17, 30, 0.9) 80%)',
-            borderColor: 'rgba(56, 189, 248, 0.7)',
-            color: '#7dd3fc',
-            boxShadow: '0 0 15px rgba(56, 189, 248, 0.34), 0 4px 14px rgba(0, 0, 0, 0.58)',
+            background: 'radial-gradient(circle at 35% 30%, rgba(16, 185, 129, 0.28), rgba(11, 17, 30, 0.9) 80%)',
+            borderColor: 'rgba(56, 189, 248, 0.72)',
+            color: '#67e8f9',
+            boxShadow: '0 0 16px rgba(56, 189, 248, 0.36), 0 4px 14px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
           }
-        : isClimateActive
+        : isMediaActive
           ? {
-              background: 'radial-gradient(circle at 35% 30%, rgba(245, 158, 11, 0.28), rgba(11, 17, 30, 0.9) 80%)',
-              borderColor: 'rgba(245, 158, 11, 0.65)',
-              color: '#fcd34d',
-              boxShadow: '0 0 14px rgba(245, 158, 11, 0.3), 0 4px 14px rgba(0, 0, 0, 0.58)',
+              background: 'radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.3), rgba(11, 17, 30, 0.9) 80%)',
+              borderColor: 'rgba(56, 189, 248, 0.7)',
+              color: '#7dd3fc',
+              boxShadow: '0 0 15px rgba(56, 189, 248, 0.34), 0 4px 14px rgba(0, 0, 0, 0.58)',
             }
-          : {
-              background: 'rgba(15, 23, 42, 0.78)',
-              borderColor: isUnavailable ? 'rgba(148, 163, 184, 0.16)' : 'rgba(148, 163, 184, 0.26)',
-              boxShadow: '0 4px 14px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06)',
-            };
+          : isClimateActive
+            ? {
+                background: 'radial-gradient(circle at 35% 30%, rgba(245, 158, 11, 0.28), rgba(11, 17, 30, 0.9) 80%)',
+                borderColor: 'rgba(245, 158, 11, 0.65)',
+                color: '#fcd34d',
+                boxShadow: '0 0 14px rgba(245, 158, 11, 0.3), 0 4px 14px rgba(0, 0, 0, 0.58)',
+              }
+            : {
+                background: 'rgba(15, 23, 42, 0.78)',
+                borderColor: isUnavailable ? 'rgba(148, 163, 184, 0.16)' : 'rgba(148, 163, 184, 0.26)',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06)',
+              };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (editMode) {
@@ -332,7 +396,7 @@ export const DevicePin: React.FC<DevicePinProps> = ({
       longPressFiredRef.current = false;
       return;
     }
-    if (INSTANT_TOGGLE_DOMAINS.has(domain)) {
+    if (INSTANT_TOGGLE_DOMAINS.has(domain) || Boolean(backlightEntity)) {
       onToggle();
     } else {
       onOpenDetail(buttonRef.current?.getBoundingClientRect());
@@ -354,11 +418,16 @@ export const DevicePin: React.FC<DevicePinProps> = ({
     onOpenDetail(buttonRef.current?.getBoundingClientRect());
   };
 
-  const hoverStatus = getHoverStatusText(entity, powerWatts);
+  const hoverStatus = getHoverStatusText(entity, powerWatts, backlightEntity);
 
   const iconSizePx = Math.max(12, Math.round(pinSizePx * 0.48));
   const isCompact = pinSizePx <= 28;
   const isHighLoad = isSwitchOn && powerWatts !== null && powerWatts >= 35;
+
+  const safeLabelScale = Math.max(0.6, Math.min(1.8, labelSizeScale));
+  const pinLabelFontPx = Math.round(Math.max(7, Math.min(18, 10 * safeLabelScale)) * 10) / 10;
+  const pillBasePx = isCompact ? 8 : 9.5;
+  const pillFontPx = Math.round(Math.max(7, Math.min(14, pillBasePx * safeLabelScale)) * 10) / 10;
 
   return (
     <div
@@ -376,6 +445,18 @@ export const DevicePin: React.FC<DevicePinProps> = ({
         <span
           aria-hidden="true"
           className="animate-power-breath pointer-events-none absolute -inset-1.5 rounded-full border border-sky-400/50 bg-sky-400/12 blur-[2px]"
+        />
+      )}
+
+      {/* Dual outer backlight ring when both main light and RGB backlight are on */}
+      {!editMode && isDualOn && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-1 rounded-full border-2 transition-all duration-300"
+          style={{
+            borderColor: `rgba(${br}, ${bg}, ${bb}, 0.72)`,
+            boxShadow: `0 0 12px rgba(${br}, ${bg}, ${bb}, 0.45)`,
+          }}
         />
       )}
 
@@ -410,24 +491,31 @@ export const DevicePin: React.FC<DevicePinProps> = ({
           className="flex items-center justify-center"
           style={{ width: `${iconSizePx}px`, height: `${iconSizePx}px` }}
         >
-          <PinIcon icon={pin.icon} entity={entity} className="h-full w-full" />
+          <PinIcon icon={pin.icon} entity={entity ?? backlightEntity} className="h-full w-full" />
         </span>
 
-        {/* High-contrast frosted brightness pill (legible in Day and Night modes) */}
-        {!editMode && brightnessPct !== null && (
+        {/* High-contrast frosted brightness / 2-in-1 status pill */}
+        {!editMode && lightPillText !== null && (
           <span
+            style={{
+              fontSize: `${pillFontPx}px`,
+              borderColor:
+                isDualOn || (isBacklightOn && !isMainLightOn)
+                  ? `rgba(${br}, ${bg}, ${bb}, 0.55)`
+                  : 'rgba(255, 255, 255, 0.18)',
+            }}
             className={clsx(
-              'telemetry-num pointer-events-none absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/18 bg-[#050912]/90 px-1.5 py-[2px] font-semibold leading-none text-amber-100 shadow-[0_4px_12px_rgba(0,0,0,0.75)] backdrop-blur-md',
-              isCompact ? 'text-[8px]' : 'text-[9.5px]',
+              'telemetry-num pointer-events-none absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border bg-[#050912]/90 px-1.5 py-[2px] font-semibold leading-none shadow-[0_4px_12px_rgba(0,0,0,0.75)] backdrop-blur-md',
+              isBacklightOn && !isMainLightOn ? 'text-slate-100' : 'text-amber-100',
             )}
           >
-            {brightnessPct}%
+            {lightPillText}
           </span>
         )}
       </button>
 
       {/* Hover detail trigger (gear/sliders micro-button) in normal mode */}
-      {!editMode && entity && (
+      {!editMode && (entity || backlightEntity) && (
         <button
           type="button"
           onClick={handleDetailTriggerClick}
@@ -443,10 +531,8 @@ export const DevicePin: React.FC<DevicePinProps> = ({
       {/* High-contrast live power pill under active switch/outlet */}
       {showWattChip && (
         <div
-          className={clsx(
-            'telemetry-num pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full border border-sky-400/35 bg-[#050912]/92 px-1.5 py-[2px] font-semibold leading-none text-sky-100 shadow-[0_6px_14px_rgba(0,0,0,0.8)] backdrop-blur-md',
-            isCompact ? 'text-[8.5px]' : 'text-[10px]',
-          )}
+          style={{ fontSize: `${pillFontPx}px` }}
+          className="telemetry-num pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full border border-sky-400/35 bg-[#050912]/92 px-1.5 py-[2px] font-semibold leading-none text-sky-100 shadow-[0_6px_14px_rgba(0,0,0,0.8)] backdrop-blur-md"
         >
           {Math.round(powerWatts)} W
         </div>
@@ -455,8 +541,9 @@ export const DevicePin: React.FC<DevicePinProps> = ({
       {/* Persistent compact label in editMode OR when pin.showLabel is enabled */}
       {(editMode || (pin.showLabel && !showWattChip)) && (
         <div
+          style={{ fontSize: `${pinLabelFontPx}px` }}
           className={clsx(
-            'pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-medium leading-tight shadow-md backdrop-blur-md',
+            'pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-md border px-1.5 py-0.5 font-medium leading-tight shadow-md backdrop-blur-md',
             editMode && isSelected
               ? 'border-sky-400/60 bg-sky-950/90 text-sky-100'
               : 'border-white/10 bg-[#080d18]/88 text-slate-200',

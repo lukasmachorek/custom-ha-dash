@@ -62,6 +62,7 @@ const DEFAULT_CONFIG: DashboardConfig = {
   themeMode: 'auto',
   showRoomLabels: true,
   showPowerBadges: true,
+  klipperUrl: 'http://10.0.1.102',
   favoriteScenes: [],
   hiddenAreas: [],
   pins: [],

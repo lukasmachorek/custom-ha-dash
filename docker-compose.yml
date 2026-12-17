@@ -12,6 +12,7 @@ services:
       PORT: "3080"
       HOST: "0.0.0.0"
       HA_URL: "${HA_URL:-http://10.0.1.96:8123}"
+      KLIPPER_URL: "${KLIPPER_URL:-http://10.0.1.102}"
       HA_TOKEN: "${HA_TOKEN:-}"
       DEMO_MODE: "${DEMO_MODE:-false}"
       JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env}"
