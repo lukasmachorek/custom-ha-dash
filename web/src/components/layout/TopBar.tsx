@@ -287,10 +287,11 @@ export function TopBar({ onOpenCommandPalette, onEnterKiosk }: TopBarProps = {})
           type="button"
           id="btn-edit-mode"
           aria-label={editMode ? 'Ukončit režim úprav mapy' : 'Upravit 3D mapu'}
+          title={editMode ? 'Ukončit úpravy' : 'Upravit mapu'}
           aria-pressed={editMode}
           onClick={() => (editMode ? cancelEditMode() : enterEditMode())}
           className={clsx(
-            'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+            'inline-flex items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
             editMode
               ? 'border-sky-400/55 bg-sky-400/20 text-sky-100 shadow-sm shadow-sky-500/15 hover:bg-sky-400/25'
               : 'border-slate-700/70 bg-slate-900/70 text-slate-200 hover:border-amber-400/40 hover:bg-slate-800/80 hover:text-amber-100',
@@ -299,12 +300,12 @@ export function TopBar({ onOpenCommandPalette, onEnterKiosk }: TopBarProps = {})
           {editMode ? (
             <>
               <X className="h-3.5 w-3.5 text-sky-300" />
-              <span>Ukončit úpravy</span>
+              <span className="hidden sm:inline">Ukončit úpravy</span>
             </>
           ) : (
             <>
               <Pencil className="h-3.5 w-3.5 text-amber-300" />
-              <span>Upravit mapu</span>
+              <span className="hidden sm:inline">Upravit mapu</span>
             </>
           )}
         </button>

@@ -49,7 +49,7 @@ COPY --from=builder /app/server/dist ./server/dist
 COPY --from=builder /app/web/dist ./web/dist
 
 # Ensure persistent data directory exists and is owned by non-root user
-RUN mkdir -p /app/data && chown -R node:node /app
+RUN mkdir -p /app/data && chown node:node /app/data
 
 USER node
 

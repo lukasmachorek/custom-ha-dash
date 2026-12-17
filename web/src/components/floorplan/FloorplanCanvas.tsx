@@ -31,8 +31,8 @@ interface RoomLabelSpec {
 }
 
 const ROOM_LABELS: RoomLabelSpec[] = [
-  { id: 'obyvak', name: 'Obývák', xPercent: 36, yPercent: 40 },
-  { id: 'batcave', name: 'Batcave', xPercent: 37, yPercent: 80 },
+  { id: 'obyvak', name: 'Obývák', xPercent: 34, yPercent: 42 },
+  { id: 'batcave', name: 'Batcave', xPercent: 40, yPercent: 89 },
   { id: 'loznice', name: 'Ložnice', xPercent: 75, yPercent: 86 },
   { id: 'kuchyn', name: 'Kuchyň', xPercent: 61, yPercent: 46 },
   { id: 'koupelna', name: 'Koupelna', xPercent: 76, yPercent: 17 },
@@ -382,7 +382,12 @@ export const FloorplanCanvas: React.FC = () => {
                 <div
                   key={room.id}
                   style={{ left: `${room.xPercent}%`, top: `${room.yPercent}%` }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10 bg-[#070b14]/55 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-slate-200/80 shadow-sm backdrop-blur-sm"
+                  className={clsx(
+                    'absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10 bg-[#070b14]/55 font-medium uppercase tracking-wider text-slate-200/80 shadow-sm backdrop-blur-sm',
+                    (stageSize?.width ?? 600) < 460
+                      ? 'px-1.5 py-[1px] text-[8px]'
+                      : 'px-2 py-0.5 text-[10px]',
+                  )}
                 >
                   {room.name}
                 </div>
@@ -403,6 +408,7 @@ export const FloorplanCanvas: React.FC = () => {
             const powerEntity = pin.powerSensorEntityId
               ? entities[pin.powerSensorEntityId]
               : undefined;
+            const pinSizePx = Math.round(clamp((stageSize?.width ?? 600) * 0.052, 24, 38));
 
             return (
               <DevicePin
@@ -411,6 +417,7 @@ export const FloorplanCanvas: React.FC = () => {
                 entity={entity}
                 powerEntity={powerEntity}
                 showPowerBadge={activeConfig.showPowerBadges}
+                pinSizePx={pinSizePx}
                 editMode={editMode}
                 isSelected={editMode && selectedPinId === pin.id}
                 onToggle={() => {

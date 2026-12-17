@@ -28,6 +28,7 @@ export interface DevicePinProps {
   entity?: HaEntityState;
   powerEntity?: HaEntityState;
   showPowerBadge?: boolean;
+  pinSizePx?: number;
   editMode: boolean;
   isSelected: boolean;
   onToggle: () => void;
@@ -193,6 +194,7 @@ export const DevicePin: React.FC<DevicePinProps> = ({
   entity,
   powerEntity,
   showPowerBadge = true,
+  pinSizePx = 36,
   editMode,
   isSelected,
   onToggle,
@@ -354,11 +356,14 @@ export const DevicePin: React.FC<DevicePinProps> = ({
 
   const hoverStatus = getHoverStatusText(entity, powerWatts);
 
+  const iconSizePx = Math.max(12, Math.round(pinSizePx * 0.48));
+  const isCompact = pinSizePx <= 28;
+
   return (
     <div
       className={clsx(
         'group absolute -translate-x-1/2 -translate-y-1/2 select-none transition-transform duration-150',
-        editMode && isSelected ? 'z-30' : 'z-10 hover:z-[25]',
+        editMode && isSelected ? 'z-30' : isUnavailable && !editMode ? 'z-[5] hover:z-[25]' : 'z-10 hover:z-[25]',
       )}
       style={{
         left: `${pin.xPercent}%`,
@@ -378,22 +383,34 @@ export const DevicePin: React.FC<DevicePinProps> = ({
         onContextMenu={handleContextMenu}
         aria-label={`${label} – ${hoverStatus}`}
         className={clsx(
-          'relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border backdrop-blur-md transition-all duration-200 focus:outline-none',
+          'relative flex items-center justify-center rounded-full border backdrop-blur-md transition-all duration-200 focus:outline-none',
           editMode
             ? 'cursor-grab touch-none active:cursor-grabbing'
             : 'cursor-pointer hover:scale-110 active:scale-95',
           isSelected && editMode && 'ring-2 ring-sky-400 ring-offset-2 ring-offset-[#060911] scale-110',
           !isLightOn && !isSwitchOn && !isMediaActive && !isClimateActive && 'text-slate-400 hover:text-slate-100 hover:border-slate-300/45',
-          isUnavailable && 'border-dashed opacity-55',
+          isUnavailable && !editMode && 'border-dashed opacity-45 scale-90 hover:opacity-90',
         )}
-        style={badgeStyle}
+        style={{
+          ...badgeStyle,
+          width: `${pinSizePx}px`,
+          height: `${pinSizePx}px`,
+        }}
       >
-        <PinIcon icon={pin.icon} entity={entity} className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+        <span
+          className="flex items-center justify-center"
+          style={{ width: `${iconSizePx}px`, height: `${iconSizePx}px` }}
+        >
+          <PinIcon icon={pin.icon} entity={entity} className="h-full w-full" />
+        </span>
 
         {/* Subtle active brightness micro-badge on lights */}
         {!editMode && brightnessPct !== null && (
           <span
-            className="pointer-events-none absolute -bottom-1.5 -right-2 rounded-full border border-white/15 bg-[#070c17]/90 px-1 py-[1px] font-mono text-[9px] font-semibold leading-none text-amber-200 shadow-sm opacity-90 transition-opacity group-hover:opacity-100"
+            className={clsx(
+              'pointer-events-none absolute -bottom-1.5 -right-1.5 rounded-full border border-white/15 bg-[#070c17]/90 px-1 py-[1px] font-mono font-semibold leading-none text-amber-200 shadow-sm opacity-90 transition-opacity group-hover:opacity-100',
+              isCompact ? 'text-[8px]' : 'text-[9px]',
+            )}
           >
             {brightnessPct}%
           </span>
